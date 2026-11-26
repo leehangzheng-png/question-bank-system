@@ -1,0 +1,105 @@
+{
+  "emptyHistory": {
+    "code": 0,
+    "msg": "成功",
+    "data": []
+  },
+  "history": {
+    "code": 0,
+    "msg": "成功",
+    "data": [
+      {
+        "id": 2,
+        "filename": "原始试题.csv",
+        "format": "csv",
+        "total_count": 3,
+        "success_count": 1,
+        "fail_count": 1,
+        "backup_id": 81,
+        "owner_id": 1,
+        "source_digest": "abababababababababababababababababababababababababababababababab",
+        "source_kind": "file",
+        "duplicates_skipped": 1,
+        "errors": [
+          {
+            "row": 4,
+            "reason": "题目内容为空"
+          }
+        ],
+        "created_at": "2026-10-20T12:00:00"
+      },
+      {
+        "id": 1,
+        "filename": "旧记录.csv",
+        "format": "csv",
+        "total_count": 1,
+        "success_count": 1,
+        "fail_count": 0,
+        "backup_id": null,
+        "owner_id": null,
+        "source_digest": null,
+        "source_kind": null,
+        "duplicates_skipped": null,
+        "errors": null,
+        "created_at": "2026-10-20T12:00:00"
+      }
+    ]
+  },
+  "questions": {
+    "code": 0,
+    "msg": "成功",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "type": 3,
+          "subject_id": 1,
+          "difficulty": 3,
+          "content": "判断题响应契约",
+          "options": null,
+          "images": null,
+          "answer": false,
+          "answer_status": "confirmed",
+          "image_revision": 0,
+          "created_at": "2026-10-20T12:00:00",
+          "updated_at": "2026-10-20T12:00:00",
+          "subject_name": "契约科目",
+          "tag_names": [
+            "契约标签"
+          ]
+        }
+      ],
+      "total": 1,
+      "page": 1,
+      "page_size": 10
+    }
+  },
+  "detail": {
+    "code": 0,
+    "msg": "成功",
+    "data": {
+      "id": 1,
+      "type": 3,
+      "subject_id": 1,
+      "difficulty": 3,
+      "content": "判断题响应契约",
+      "options": null,
+      "answer": false,
+      "answer_status": "confirmed",
+      "answer_review_original": null,
+      "explanation": null,
+      "images": null,
+      "image_revision": 0,
+      "created_at": "2026-10-20T12:00:00",
+      "updated_at": "2026-10-20T12:00:00",
+      "subject_name": "契约科目",
+      "tags": [
+        {
+          "id": 1,
+          "name": "契约标签",
+          "created_at": "2026-10-20T12:00:00"
+        }
+      ]
+    }
+  }
+}

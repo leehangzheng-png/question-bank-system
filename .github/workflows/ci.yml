@@ -1,0 +1,291 @@
+# Repository CI for the question-bank-system application.
+name: CI
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  backend:
+    timeout-minutes: 45
+    name: Backend Tests (Python 3.12, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      PYTHONPATH: ${{ github.workspace }}/backend
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          python tools/lock_dependencies.py --check
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.txt
+          python -m pip check
+      - name: Build pinned Linux SQLite
+        if: runner.os == 'Linux'
+        shell: bash
+        working-directory: backend
+        run: |
+          python tools/build_sqlite.py --output "$RUNNER_TEMP/qbank-sqlite"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/qbank-sqlite" >> "$GITHUB_ENV"
+      - name: Verify loaded SQLite runtime
+        working-directory: backend
+        run: python -c "import sqlite3; print(sqlite3.sqlite_version); assert sqlite3.sqlite_version == '3.53.4'"
+      - name: Run backend tests and migration contracts
+        working-directory: backend
+        run: python -S tools/run_tests.py tests/ -q --cov-report=xml:coverage.xml
+      - name: Check pull request changed-line coverage
+        if: github.event_name == 'pull_request' && runner.os == 'Linux'
+        working-directory: backend
+        env:
+          DIFF_BASE: ${{ github.event.pull_request.base.sha }}
+        run: diff-cover coverage.xml --compare-branch "$DIFF_BASE" --fail-under=85
+      - name: Preserve backend coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage-${{ matrix.os }}
+          path: backend/coverage.xml
+
+  frontend:
+    timeout-minutes: 35
+    name: Frontend Typecheck, Build and Browser Tests
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: ${{ github.workspace }}/backend
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      QB_TEST_PYTHON: python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepare real browser backend
+        working-directory: backend
+        run: |
+          python tools/lock_dependencies.py --check
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.txt
+          python -m pip check
+          python tools/build_sqlite.py --output "$RUNNER_TEMP/qbank-sqlite"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/qbank-sqlite" >> "$GITHUB_ENV"
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Typecheck
+        working-directory: frontend
+        run: npm run typecheck
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+      - name: Install browser runtime
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Run browser regression suite
+        working-directory: frontend
+        run: npm test
+      - name: Test real export task UI
+        working-directory: frontend
+        env:
+          QB_TEST_PYTHON: python
+          EXPORT_UI_SCREENSHOTS: ${{ github.workspace }}/export-ui-screenshots
+        run: node tests/export-tasks-ui.mjs
+      - name: Preserve export UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: export-ui-screenshots
+          path: export-ui-screenshots
+
+  docker:
+    timeout-minutes: 30
+    name: Docker Build and SQLite Smoke
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend image
+        run: docker build -t qbank-backend ./backend
+      - name: Start isolated backend container
+        run: |
+          docker run -d --name qbank-backend-smoke \
+            --read-only --tmpfs /tmp:rw,noexec,nosuid,size=256m,mode=1777 \
+            -v qbank-smoke-data:/app/data \
+            -v qbank-smoke-uploads:/app/uploads \
+            -v qbank-smoke-backups:/app/backups \
+            -v qbank-smoke-logs:/app/logs \
+            -p 127.0.0.1:8000:8000 \
+            -e APP_ENV=production \
+            -e DB_TYPE=sqlite \
+            -e SQLITE_PATH=/app/data/question_bank.db \
+            -e SECRET_KEY=ci-only-random-looking-secret-key-not-for-production \
+            -e INITIAL_ADMIN_PASSWORD=ci-only-admin-password-2026 \
+            qbank-backend
+      - name: Check HTTP and JSON readiness
+        run: |
+          set -euo pipefail
+          for attempt in {1..30}; do
+            if docker exec qbank-backend-smoke python tools/check_readiness.py; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs qbank-backend-smoke
+          exit 1
+      - name: Verify non-root and filesystem boundaries
+        run: |
+          docker exec -i qbank-backend-smoke python - <<'PY'
+          import os
+          from pathlib import Path
+          assert os.geteuid() != 0
+          forbidden = Path("/app/app/ci-write-proof")
+          try:
+              forbidden.write_text("unexpected")
+          except OSError:
+              pass
+          else:
+              raise AssertionError("application directory unexpectedly writable")
+          for name in ("data", "uploads", "backups", "logs"):
+              Path("/app", name, "ci-volume-proof").write_text("persisted")
+          scratch = Path("/tmp/ci-scratch")
+          scratch.write_text("temporary")
+          scratch.unlink()
+          PY
+      - name: Smoke login and business write
+        run: |
+          python3 - <<'PY'
+          import json
+          import urllib.request
+
+          def post(path, payload, token=None):
+              headers = {"Content-Type": "application/json"}
+              if token:
+                  headers["Authorization"] = f"Bearer {token}"
+              request = urllib.request.Request(
+                  "http://127.0.0.1:8000" + path,
+                  data=json.dumps(payload).encode(),
+                  headers=headers,
+                  method="POST",
+              )
+              with urllib.request.urlopen(request, timeout=10) as response:
+                  assert response.status == 200
+                  body = json.load(response)
+              assert body["code"] == 0
+              return body["data"]
+
+          login = post("/api/auth/login", {
+              "username": "admin", "password": "ci-only-admin-password-2026"
+          })
+          token = login["token"]["access_token"]
+          subject = post("/api/subjects/", {"name": "ci-smoke"}, token)
+          assert subject["name"] == "ci-smoke"
+          backup = post("/api/backups/", {"note": "ci-recreation-backup"}, token)
+          assert backup["backup_format"] == "package_v1"
+          assert backup["verification_state"] in ("verified", "checksum_recorded")
+          assert backup["includes_assets"] is True
+          PY
+      - name: Reject damaged schema and verify recovery
+        run: |
+          set -euo pipefail
+          docker exec -i qbank-backend-smoke python - <<'PY'
+          import sqlite3
+          import subprocess
+          import urllib.error
+          import urllib.request
+
+          path = "/app/data/question_bank.db"
+          with sqlite3.connect(path, timeout=10) as db:
+              db.execute("ALTER TABLE backups RENAME COLUMN path TO readiness_fault_path")
+          try:
+              assert subprocess.run(["python", "tools/check_readiness.py"], timeout=10).returncode == 1
+              try:
+                  urllib.request.urlopen("http://127.0.0.1:8000/api/health", timeout=5)
+              except urllib.error.HTTPError as exc:
+                  assert exc.code == 503
+              else:
+                  raise AssertionError("Damaged schema was accepted")
+          finally:
+              with sqlite3.connect(path, timeout=10) as db:
+                  db.execute("ALTER TABLE backups RENAME COLUMN readiness_fault_path TO path")
+          subprocess.run(["python", "tools/check_readiness.py"], check=True, timeout=10)
+          PY
+      - name: Recreate backend and verify persisted state
+        run: |
+          set -euo pipefail
+          docker rm -f qbank-backend-smoke
+          docker run -d --name qbank-backend-smoke \
+            --read-only --tmpfs /tmp:rw,noexec,nosuid,size=256m,mode=1777 \
+            -v qbank-smoke-data:/app/data \
+            -v qbank-smoke-uploads:/app/uploads \
+            -v qbank-smoke-backups:/app/backups \
+            -v qbank-smoke-logs:/app/logs \
+            -p 127.0.0.1:8000:8000 \
+            -e APP_ENV=production -e DB_TYPE=sqlite \
+            -e SQLITE_PATH=/app/data/question_bank.db \
+            -e SECRET_KEY=ci-only-random-looking-secret-key-not-for-production \
+            qbank-backend
+          ready=0
+          for attempt in {1..30}; do
+            if docker exec qbank-backend-smoke python tools/check_readiness.py; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = 1
+          docker exec -i qbank-backend-smoke python - <<'PY'
+          import json
+          import urllib.request
+          from pathlib import Path
+          for name in ("data", "uploads", "backups", "logs"):
+              assert Path("/app", name, "ci-volume-proof").read_text() == "persisted"
+          def request(path, payload=None, token=None):
+              headers = {"Content-Type": "application/json"}
+              if token:
+                  headers["Authorization"] = "Bearer " + token
+              req = urllib.request.Request("http://127.0.0.1:8000" + path,
+                  data=json.dumps(payload).encode() if payload is not None else None, headers=headers)
+              with urllib.request.urlopen(req, timeout=10) as response:
+                  body = json.load(response)
+              assert body["code"] == 0
+              return body["data"]
+          auth = request("/api/auth/login", {"username": "admin", "password": "ci-only-admin-password-2026"})
+          token = auth["token"]["access_token"]
+          backups = request("/api/backups/", token=token)
+          import hashlib
+          backup, = [b for b in backups if b["note"] == "ci-recreation-backup"]
+          verified = request(f"/api/backups/{backup['id']}/verify", {}, token)
+          assert verified["verification_state"] == "verified"
+          package = Path("/app/backups", verified["filename"])
+          assert hashlib.sha256(package.read_bytes()).hexdigest() == backup["sha256"]
+          PY
+      - name: Show logs on failure
+        if: failure()
+        run: docker logs qbank-backend-smoke || true
+      - name: Clean up isolated container
+        if: always()
+        run: |
+          docker rm -f qbank-backend-smoke || true
+          docker volume rm qbank-smoke-data qbank-smoke-uploads qbank-smoke-backups qbank-smoke-logs || true
+      - name: Build frontend image
+        run: docker build -t qbank-frontend ./frontend

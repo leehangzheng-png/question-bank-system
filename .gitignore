@@ -1,0 +1,68 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+venv/
+.venv/
+*.egg
+
+# Node
+node_modules/
+frontend/dist/
+
+# 数据库
+*.db
+*.db-journal
+*.db-wal
+
+# 环境配置
+.env
+*.local
+
+# 上传文件
+uploads/
+!uploads/.gitkeep
+
+# 备份
+backups/
+!backups/.gitkeep
+
+# 临时文件
+.run/
+*.tmp
+*.temp
+temp/
+tmp/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Clean publication layout: app-local runtime data
+backend/.env
+backend/data/
+backend/uploads/
+backend/backups/
+backend/logs/
+backend/.runtime/
+backend/vendor/sqlite/linux-runtime/
+frontend/dist/
+frontend/node_modules/
+frontend/tmp*
+backend/tmp*
+.run/
+backend/arch-check.toml
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+backend/.pytest_cache/
+frontend/.vite/

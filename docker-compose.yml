@@ -1,0 +1,56 @@
+# 题库管理系统 — Docker Compose
+# 启动: docker-compose up -d
+# 访问: http://localhost
+
+version: "3.8"
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: qbank-backend
+    expose:
+      - "8000"
+    environment:
+      - APP_ENV=production
+      - DB_TYPE=sqlite
+      - SQLITE_PATH=/app/data/question_bank.db
+      - CORS_ORIGINS=["http://localhost","http://localhost:3000"]
+      - LOG_DIR=/app/logs
+      - DEBUG=false
+      - "SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY to a random value}"
+      - INITIAL_ADMIN_USERNAME=${INITIAL_ADMIN_USERNAME:-admin}
+      - INITIAL_ADMIN_PASSWORD=${INITIAL_ADMIN_PASSWORD:-}
+    volumes:
+      - backend_data:/app/data
+      - backend_uploads:/app/uploads
+      - backend_backups:/app/backups
+      - backend_logs:/app/logs
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m,mode=1777
+    healthcheck:
+      test: ["CMD", "python", "tools/check_readiness.py"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: qbank-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  backend_data:
+  backend_uploads:
+  backend_backups:
+  backend_logs:
