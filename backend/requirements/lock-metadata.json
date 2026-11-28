@@ -1,0 +1,12 @@
+{
+  "uv": "0.13.5",
+  "python": "3.12",
+  "sha256": {
+    "requirements/runtime.in": "d3c716b661f3829c96225fe4a21202c5691de9e1ae7096bfd8a49502626baf66",
+    "requirements/dev.in": "587c184327a92458c40e8e583c1aa5122ceb8e8564bfa401cb3ebc2548e87689",
+    "requirements/math-ocr.in": "d753b37d8ebc81770bedcb95d7e5edb8ea3e79dd038eaff8f23a74bd47758262",
+    "requirements.txt": "6925a2489e51d0c1eefeeaab1f95473decbc5b935eee32e5850127b5bd26f044",
+    "requirements-dev.txt": "68389dd02176bdb487af5ec1ea7618d2abd82a47806e26e1f7f8cf40bbfb458f",
+    "requirements-math-ocr.txt": "2e8e26a383903625e55160c830501538a070f20f781922ed0684d56b9da8e1a8"
+  }
+}
