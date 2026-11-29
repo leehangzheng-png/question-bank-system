@@ -187,6 +187,21 @@ def test_missing_local_font_still_preserves_bounded_readable_text(tmp_path, monk
     assert_body_bounds(prs)
 
 
+def test_missing_local_font_is_announced_not_silent(monkeypatch):
+    """退回估算换行会改变断词位置，必须留痕：否则容器/CI 上的排版差异无从查起。"""
+    from loguru import logger
+    from app.services.exporters import ppt_text_layout
+    monkeypatch.setattr(ppt_text_layout, 'FONT_CANDIDATES', ())
+    messages = []
+    sink = logger.add(lambda message: messages.append(str(message)), format='{message}')
+    try:
+        layout = ppt_text_layout.TextLayout()
+    finally:
+        logger.remove(sink)
+    assert layout.font is None
+    assert '字体度量' in '\n'.join(messages)
+
+
 def test_math_is_rendered_in_all_visible_fields_and_source_is_retained(tmp_path):
     row=question(content=r'先算 $\frac{1}{2}$ 再算 $x^2$，末尾文字',
                  options=[r'A. $\sqrt{3}$',r'B. $\angle ABC$'],

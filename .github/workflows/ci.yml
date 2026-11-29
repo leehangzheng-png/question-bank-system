@@ -12,7 +12,8 @@ on:
 
 jobs:
   backend:
-    timeout-minutes: 45
+    # Windows 全量套件实测 43:45，Linux 约一半；同一个上限会把 Windows 掐断。
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 90 || 45 }}
     name: Backend Tests (Python 3.12, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -36,6 +37,11 @@ jobs:
           python tools/lock_dependencies.py --check
           python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.txt
           python -m pip check
+      - name: Install Linux text-rendering fonts
+        if: runner.os == 'Linux'
+        # 换行按真实字体度量计算；Linux runner 默认没有中文字体，会退回 3em
+        # 保守估算并把拉丁词从中间截断，排版回归用例因此误报。
+        run: sudo apt-get update && sudo apt-get install -y fonts-wqy-microhei
       - name: Build pinned Linux SQLite
         if: runner.os == 'Linux'
         shell: bash

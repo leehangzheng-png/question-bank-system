@@ -101,7 +101,9 @@ async def test_job_assignment_failure_reaps_child_and_removes_spec(tmp_path, mon
 
 @pytest.mark.asyncio
 async def test_memory_allocation_fails_with_real_platform_limit(tmp_path):
-    spec = worker_spec(tmp_path, mode='memory', memory_mb=64)
+    # 限额必须高于解释器与 pydantic 的地址空间基线：Linux 的 RLIMIT_AS 若在导入阶段
+    # 就耗尽，bootstrap 会把 MemoryError 吞成 127，测不到"分配失败退出 12"这条契约。
+    spec = worker_spec(tmp_path, mode='memory', memory_mb=512)
     runtime = probe_runtime(spec)
     runtime.acquire_instance_lock()
     handle = None
@@ -284,7 +286,10 @@ async def test_pid_reuse_never_kills_other_process(tmp_path):
     unrelated = await asyncio.create_subprocess_exec(executable, '-c', 'import time; time.sleep(30)',
         stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
     try:
-        identity = WorkerIdentity(pid=unrelated.pid, created_identity='wrong-created-identity', runtime_token=uuid4().hex)
+        # 取另一个真实进程的合法身份：Linux 要求 "<boot_uuid>:<ticks>"，伪造字符串
+        # 会在 validate_identity 提前抛错，测不到"身份不符就不发终止信号"。
+        identity = WorkerIdentity(pid=unrelated.pid, created_identity=process_identity(os.getpid()),
+                                  runtime_token=uuid4().hex)
         (spec.work_dir.parent / '.worker.json').write_text(identity.model_dump_json(), encoding='utf-8')
         await runtime.recover_previous()
         assert unrelated.returncode is None

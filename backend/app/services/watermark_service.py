@@ -187,8 +187,15 @@ class WatermarkService:
                 "/System/Library/Fonts/PingFang.ttc",
             ]
             for fp in candidates:
-                if Path(fp).exists():
+                if not Path(fp).exists():
+                    continue
+                try:
                     return ImageFont.truetype(fp, size)
+                except Exception as exc:  # noqa: BLE001 - 单个候选坏了就换下一个
+                    logger.warning('加载中文字体失败，回退默认字体：{}', type(exc).__name__)
+            # 一个候选都不存在同样是降级：不写日志的话，"水印没有中文"这类
+            # 部署问题在容器/CI 里完全无从查起。
+            logger.warning('未找到可用中文字体，回退默认字体')
         except Exception as exc:  # noqa: BLE001 - 字体坏了要降级，但不能静默
             logger.warning('加载中文字体失败，回退默认字体：{}', type(exc).__name__)
 

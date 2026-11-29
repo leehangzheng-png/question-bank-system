@@ -1,0 +1,10 @@
+.env
+.env.*
+**/.env
+**/.env.*
+node_modules/
+dist/
+coverage/
+.run/
+.git/
+*.log

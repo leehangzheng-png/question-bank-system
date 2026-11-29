@@ -29,6 +29,10 @@ class TextLayout:
                 break
             except (OSError, RuntimeError, ValueError) as exc:
                 logger.warning('PPT字体测量候选不可用：{}', type(exc).__name__)
+        if self.font is None:
+            # 没有度量会退回 3em/字符的保守估算，换行点与真实字体不同；
+            # 静默降级会让"本地好好的一上 CI/容器就断词"变成无从查起的悬案。
+            logger.warning('PPT 无可用字体度量，改用保守估算换行')
 
     def width(self, text, size):
         if self.font is None:

@@ -248,9 +248,23 @@ async def test_document_text_and_vision_share_one_deadline(smart_doc_env,monkeyp
         await asyncio.sleep(0.12)
         return response(visual_reply())
     transport(monkeypatch,server)
+    # 断言"交给视觉的预算"，而不是墙上耗时：0.12s 的文字之后，视觉只应拿到
+    # 这 0.16s 期限的剩余，绝不能重新计满。计时断言在 runner 上只剩几十毫秒
+    # 余量，机器一抖动就误报，也说不清是哪个环节超了。
+    budgets=[]
+    real_recognize=document_vision.recognize_document
+    async def spying_recognize(doc,result,*,timeout=None):
+        budgets.append(timeout)
+        return await real_recognize(doc,result,timeout=timeout)
+    monkeypatch.setattr(document_vision,'recognize_document',spying_recognize)
     start=asyncio.get_running_loop().time()
     data=(await preview()).data
-    assert asyncio.get_running_loop().time()-start < 0.23
+    assert asyncio.get_running_loop().time()-start < 1.0
+    assert budgets, '前提：视觉分支确实被调用'
+    # 上界取 0.12s：整份期限 0.16s，文字阶段最多占 40%（imports.py 的 text_timeout
+    # 拆分），视觉拿到的必然小于这个上界；重新计满 0.16s 才会越过它。
+    assert budgets[0] is not None and budgets[0] <= 0.12, (
+        f'视觉只应拿整份期限的剩余预算，实际 {budgets[0]}')
     assert data['extraction']['vision']['succeeded']==0
     assert all(q['vision_status']=='fallback' for q in data['questions'])
     assert data['questions'][0]['image_urls']==doc['image_urls'][:2]

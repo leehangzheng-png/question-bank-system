@@ -611,7 +611,8 @@ async def test_deleting_row_preserves_file_referenced_by_alias_path(
     context = package_service_context
     path = context["backup_root"] / "shared.sql.gz"
     path.write_bytes(b"\x1f\x8bshared")
-    alias = str(context["backup_root"]) + "\\.\\shared.sql.gz"
+    # 平台无关的"另一种拼法"：Windows 是 \.\，POSIX 是 /./，两边都会被 resolve 归一化。
+    alias = os.path.join(str(context["backup_root"]), ".", "shared.sql.gz")
     async with context["maker"]() as session:
         first = Backup(path=str(path), size_kb=1)
         second = Backup(path=alias, size_kb=1)
