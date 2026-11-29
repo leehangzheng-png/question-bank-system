@@ -15,7 +15,10 @@ test('backend UTC timestamps are converted to local time', async t => {
     fs: {allow: [process.cwd(), realpathSync('node_modules')]}}})
   await vite.listen()
   const browser = await chromium.launch({headless: true})
-  const page = await browser.newPage()
+  // 固定时区：runner 默认是 UTC，而 UTC 下"按本地解析"和"按 UTC 解析"得到同一个
+  // 字符串，下面那条 notEqual 必然假红。断言的是换算规则，不该由 runner 时区决定。
+  const context = await browser.newContext({timezoneId: 'Asia/Shanghai'})
+  const page = await context.newPage()
   try {
     await page.goto('http://127.0.0.1:' + vite.httpServer.address().port + '/login')
     const result = await page.evaluate(async () => {
@@ -41,6 +44,7 @@ test('backend UTC timestamps are converted to local time', async t => {
     assert.equal(result.missing, '')
     assert.equal(result.garbage, 'not-a-date', '解析不了就原样返回，别显示 Invalid Date')
   } finally {
+    await context.close()
     await browser.close()
     await vite.close()
   }

@@ -21,10 +21,14 @@ test('AI03 immutable application/retry and metadata refresh', async t => {
     await vite.listen()
     const origin = `http://127.0.0.1:${vite.httpServer.address().port}`
     browser = await chromium.launch({ headless: true })
-    for (const mode of ['success', 'lost-response-selection', 'reload-retry', 'version-conflict', 'in-flight', 'http-uuid', 'tag-race', 'two-tabs', 'viewer']) await t.test(mode, async () => {
+    const modes = ['success', 'lost-response-selection', 'reload-retry', 'version-conflict',
+      'in-flight', 'http-uuid', 'tag-race', 'two-tabs', 'viewer']
+    for (const [index, mode] of modes.entries()) await t.test(mode, async () => {
       const context = await browser.newContext({ viewport: { width: 1500, height: 1000 } })
       const page = await context.newPage()
-      page.setDefaultTimeout(4000)
+      // 首个用例要等 Vite 依赖优化触发的整页 reload：这是工具链冷启动开销，
+      // 不是产品行为，CI 上 4s 会在首屏渲染前就超时。
+      page.setDefaultTimeout(index === 0 ? 20000 : 4000)
       page.setDefaultNavigationTimeout(15000)
       await page.addInitScript(role => {
         if (!localStorage.getItem('auth_token')) {

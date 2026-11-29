@@ -2,7 +2,6 @@
 from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path
-import sys
 import shutil
 
 from PIL import Image
@@ -10,12 +9,13 @@ import pytest
 
 from app.exceptions import BadRequestError
 from app.services.image_container_budget import ImageDecodeBudget
+from app.services.office_conversion import engine_available
 from app.services.word_drawings import WordDrawingRenderer
 from tests.test_word_drawing_fragments import diagram_document,vector_xml,drawingml_line_xml
 from tests.test_word_drawing_images import fake_part,png,image_shape
 
 
-@pytest.mark.skipif(sys.platform!='win32',reason='Windows Office integration')
+@pytest.mark.skipif(not engine_available(),reason='需要本机旧 DOC 转换引擎（tools/setup_office_runtime.ps1）')
 def test_native_batch_preserves_two_distinct_frames_and_labels(tmp_path,monkeypatch):
     from app.services import word_drawings as module
     original=module.office_workspace
@@ -63,7 +63,7 @@ def test_invalid_batch_is_rejected_without_partial_result(tmp_path,monkeypatch,f
     assert 'private path' not in error.value.detail
 
 
-@pytest.mark.skipif(sys.platform!='win32',reason='Windows Office integration')
+@pytest.mark.skipif(not engine_available(),reason='需要本机旧 DOC 转换引擎（tools/setup_office_runtime.ps1）')
 def test_native_composite_keeps_the_raster_and_vector_layers():
     doc=diagram_document(vector_xml(label='',extra=image_shape('rId9')))
     renderer=WordDrawingRenderer(doc.element.body,part=fake_part({'rId9':png('red')}),
@@ -76,7 +76,7 @@ def test_native_composite_keeps_the_raster_and_vector_layers():
         assert any(max(pixel)<80 for pixel in colors.crop((10,10,30,30)).getdata())
 
 
-@pytest.mark.skipif(sys.platform!='win32',reason='Windows Office integration')
+@pytest.mark.skipif(not engine_available(),reason='需要本机旧 DOC 转换引擎（tools/setup_office_runtime.ps1）')
 @pytest.mark.parametrize('width',[9525,31750])
 def test_edge_stroke_is_not_rejected_by_conservative_pdf_bounding_box(width):
     doc=diagram_document(drawingml_line_xml().replace('w="9525"',f'w="{width}"'))
@@ -87,7 +87,7 @@ def test_edge_stroke_is_not_rejected_by_conservative_pdf_bounding_box(width):
         assert image.size==(152,80) and ink[0]<=5 and ink[2]>=147
 
 
-@pytest.mark.skipif(sys.platform!='win32',reason='Windows Office integration')
+@pytest.mark.skipif(not engine_available(),reason='需要本机旧 DOC 转换引擎（tools/setup_office_runtime.ps1）')
 def test_actual_ink_outside_declared_frame_is_still_rejected():
     xml=vector_xml().replace('from="100,100" to="1300,620"','from="-300,360" to="1440,360"')
     doc=diagram_document(xml)

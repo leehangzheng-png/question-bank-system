@@ -34,6 +34,16 @@ def test_smart_doc_admits_a_word_ole_container():
     assert validate_smart_doc_upload('source.doc',legacy_word()) == 'doc'
 
 
+def test_engine_availability_matches_the_unavailable_hint(monkeypatch,tmp_path):
+    """能力判断与报错同源：测试按 engine_available() 跳过，产品按它拒绝转换。"""
+    from app.services import office_conversion as office
+    monkeypatch.setattr(office.settings,'OFFICE_CONVERTER_PATH',str(tmp_path/'missing'/'soffice.com'))
+    assert office.engine_available() is False
+    with pytest.raises(BadRequestError) as error:
+        office.resolve_engine()
+    assert 'setup_office_runtime.ps1' in error.value.detail
+
+
 @pytest.mark.parametrize('content', [b'not Word',legacy_word('Workbook'),bytes.fromhex('d0cf11e0a1b11ae1')])
 def test_legacy_extension_does_not_admit_arbitrary_binary(content):
     with pytest.raises(BadRequestError):

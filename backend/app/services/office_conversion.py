@@ -32,10 +32,19 @@ class OfficeRuntimeSafetyError(ServiceUnavailableError):
     """Retain the slot and private directory when native exit is unconfirmed."""
 
 
-def resolve_engine():
+def engine_available() -> bool:
+    """本机是否已装好旧 DOC 转换引擎（tools/setup_office_runtime.ps1）。
+
+    与 resolve_engine 用同一判据，供调用方在进入渲染流程前先判断能力。
+    """
     candidate = Path(settings.OFFICE_CONVERTER_PATH) if settings.OFFICE_CONVERTER_PATH else _DEFAULT
-    if sys.platform != 'win32' or not candidate.is_absolute() or not candidate.is_file():
+    return sys.platform == 'win32' and candidate.is_absolute() and candidate.is_file()
+
+
+def resolve_engine():
+    if not engine_available():
         raise BadRequestError('本机旧DOC转换引擎不可用；请运行tools/setup_office_runtime.ps1，或另存为.docx后导入')
+    candidate = Path(settings.OFFICE_CONVERTER_PATH) if settings.OFFICE_CONVERTER_PATH else _DEFAULT
     return candidate.resolve()
 
 
