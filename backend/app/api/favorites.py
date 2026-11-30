@@ -32,8 +32,9 @@ from app.schemas.favorite import (
 )
 from app.services.auth_service import hash_password
 from app.services.password_work import run_password_work
+from app.api.route_commit import CommitRoute
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 
 
 def _folder_view(folder, count: int) -> FolderView:

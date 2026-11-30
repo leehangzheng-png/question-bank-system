@@ -15,8 +15,9 @@ from app.schemas.export_task import ExportFilters, ExportSelection, LegacyExport
 from app.services.export_tasks.async_cleanup import settle
 from app.services.export_service import preview_count
 from app.services.export_tasks.service import ExportTaskService
+from app.api.route_commit import CommitRoute
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 
 
 class PreviewCountInput(BaseModel):

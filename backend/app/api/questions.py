@@ -35,8 +35,9 @@ from app.services import difficulty_service
 from app.services import image_lifecycle as assets
 from app.services.question_deletion import validate_question_deletion
 from app.repositories.favorite_repo import favorite_repo
+from app.api.route_commit import CommitRoute
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 question_repo = QuestionRepo()
 paper_repo = PaperRepo()
 

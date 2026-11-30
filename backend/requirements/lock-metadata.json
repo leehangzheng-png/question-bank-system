@@ -2,11 +2,11 @@
   "uv": "0.13.5",
   "python": "3.12",
   "sha256": {
-    "requirements/runtime.in": "d3c716b661f3829c96225fe4a21202c5691de9e1ae7096bfd8a49502626baf66",
+    "requirements/runtime.in": "df717888f28706a31d8214f5885f62e56f94e88ee66afa1fa4c0226aef91314f",
     "requirements/dev.in": "587c184327a92458c40e8e583c1aa5122ceb8e8564bfa401cb3ebc2548e87689",
     "requirements/math-ocr.in": "d753b37d8ebc81770bedcb95d7e5edb8ea3e79dd038eaff8f23a74bd47758262",
-    "requirements.txt": "6925a2489e51d0c1eefeeaab1f95473decbc5b935eee32e5850127b5bd26f044",
-    "requirements-dev.txt": "68389dd02176bdb487af5ec1ea7618d2abd82a47806e26e1f7f8cf40bbfb458f",
-    "requirements-math-ocr.txt": "2e8e26a383903625e55160c830501538a070f20f781922ed0684d56b9da8e1a8"
+    "requirements.txt": "3eee225a25fc9fc74b5f4f2cc7364ab056dfcfecf88d006d28d5dffe165d13e6",
+    "requirements-dev.txt": "aa59abc43a62edd067b92aed8ccd045cea56e7c1ee6a41d389413c7b93efa9f0",
+    "requirements-math-ocr.txt": "e337e195ac6c21364e4bce0c241fd27c9fe822f827978f7245b7127ee7b73b12"
   }
 }

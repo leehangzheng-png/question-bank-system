@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 from typing import Any
 
+from fastapi import Request
 from sqlalchemy import event, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import (
@@ -71,7 +72,28 @@ async_session_factory = async_sessionmaker(
 )
 
 
-async def get_db() -> AsyncGenerator[AsyncSession, None]:
+async def commit_before_response(request: Request) -> None:
+    """在响应发出前提交本请求的事务。
+
+    FastAPI 的依赖善后（`yield` 之后的代码）跑在响应**已经发出之后**。
+    像"数据库繁忙"这种提交期错误因此只能变成"客户端已收到 200、数据却没落库"，
+    在 Starlette 1.x 里还会直接抛 "response already started"。
+    路由层在返回 Response 之前调用本函数，把提交挪到发送之前；
+    依赖善后仍是兜底（此时 `in_transaction()` 已为假，不会重复提交）。
+    """
+    session = getattr(request.state, 'db_session', None)
+    if session is None or not session.in_transaction():
+        return
+    try:
+        await session.commit()
+    except OperationalError as exc:
+        await session.rollback()
+        if is_database_busy(exc):
+            raise ServiceUnavailableError('数据库繁忙，请稍后使用原提交重试') from exc
+        raise
+
+
+async def get_db(request: Request) -> AsyncGenerator[AsyncSession, None]:
     """FastAPI 依赖注入：获取数据库会话。
 
     用法:
@@ -80,6 +102,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             ...
     """
     async with async_session_factory() as session:
+        request.state.db_session = session
         try:
             yield session
             # A flush may clear new/dirty/deleted while the transaction still

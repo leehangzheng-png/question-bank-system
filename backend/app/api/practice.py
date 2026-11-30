@@ -15,8 +15,9 @@ from app.models.user import User
 from app.schemas.common import ApiResponse, PaginatedData
 from app.schemas.practice import StartPracticeRequest, SubmitAnswerRequest
 from app.services.practice_service import practice_service
+from app.api.route_commit import CommitRoute
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 
 
 # ----------------------------------------------------------------

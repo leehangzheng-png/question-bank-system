@@ -18,8 +18,9 @@ from app.schemas.tag import TagCreate, TagMergeRequest, TagUpdate, TagResponse
 from app.services.cache_service import cache, CACHE_TAG_LIST
 from app.services import tag_governance
 from app.services.tag_cache import tag_cache
+from app.api.route_commit import CommitRoute
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 tag_repo = TagRepo()
 
 

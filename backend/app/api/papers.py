@@ -15,6 +15,7 @@ from app.models.user import User
 from app.repositories.paper_repo import PaperRepo
 from app.schemas.common import ApiResponse, PaginatedData
 from app.services.paper_service import paper_service
+from app.api.route_commit import CommitRoute
 from app.schemas.paper_schema import (
     PaperCreate,
     PaperUpdate,
@@ -26,7 +27,7 @@ from app.schemas.paper_schema import (
     PaperExportRequest,
 )
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 paper_repo = PaperRepo()
 
 

@@ -36,6 +36,8 @@ def main() -> int:
     parser.add_argument('--check', action='store_true', help='Offline input/output integrity check')
     parser.add_argument('--uv', default='uv', help=f'Path to uv {UV_VERSION}')
     parser.add_argument('--constraint', help='Optional initial versions constraint; never an override')
+    parser.add_argument('--upgrade', action='store_true',
+                        help='安全刷新：把每个包抬到允许范围内最新（默认沿用现有锁，避免无谓变动）')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     if args.check:
@@ -51,6 +53,8 @@ def main() -> int:
         command = [args.uv, 'pip', 'compile', source, '--python-version', '3.12',
                    '--universal', '--generate-hashes', '--no-annotate',
                    '--custom-compile-command', 'python tools/lock_dependencies.py', '-o', output]
+        if args.upgrade:
+            command.append('--upgrade')
         if args.constraint:
             command += ['-c', str(Path(args.constraint).resolve())]
         if output != 'requirements.txt':

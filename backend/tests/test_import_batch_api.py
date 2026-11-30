@@ -19,6 +19,24 @@ PAPER = '培优专题/专题1.4 有理数的乘除（人教版）（原卷版）
 pytestmark = pytest.mark.asyncio
 
 
+def registered_paths(application) -> set[str]:
+    """摊平已注册路径。
+
+    FastAPI 0.165 起 `include_router` 是惰性的：`app.routes` 里放的是
+    `_IncludedRouter` 代理，真正的 `APIRoute` 在它的 `original_router` 里，
+    且内层 path 不带前缀（前缀记在 `include_context.prefix`）。
+    """
+    paths = set()
+    for route in application.routes:
+        context = getattr(route, 'include_context', None)
+        if context is None:
+            paths.add(route.path)
+            continue
+        for inner in route.original_router.routes:
+            paths.add(context.prefix + inner.path)
+    return paths
+
+
 @pytest_asyncio.fixture
 async def env_batch(batch_env):
     maker, corpus, monkeypatch = batch_env
@@ -85,7 +103,7 @@ async def test_batches_view_lists_and_filters_ledger_rows(env_batch):
 
     maker, corpus, _calls = env_batch
     write_corpus(corpus, {name: docx_bytes(name) for name in (ANALYSIS, PAPER)})
-    paths = {route.path for route in fastapi_app.routes}
+    paths = registered_paths(fastapi_app)
     assert '/api/imports/batch' in paths and '/api/v1/imports/batch' in paths
 
     async with maker() as db:
@@ -195,7 +213,7 @@ async def test_same_request_id_returns_the_same_batch(env_batch):
 
 
 def test_batch_routes_are_registered_under_both_prefixes():
-    paths = {route.path for route in app.routes}
+    paths = registered_paths(app)
     for prefix in ('/api', '/api/v1'):
         assert f'{prefix}/imports/batch' in paths
         assert f'{prefix}/imports/batch/{{batch_id}}' in paths

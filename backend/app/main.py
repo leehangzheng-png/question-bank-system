@@ -21,6 +21,7 @@ from fastapi.exceptions import RequestValidationError, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from app.api.images import image_response
+from app.api.route_commit import CommitRoute
 from app.dependencies import get_optional_user
 from app.services import image_lifecycle
 from loguru import logger
@@ -194,6 +195,11 @@ app = FastAPI(
         {"name": "备份管理", "description": "数据库备份与恢复"},
     ],
 )
+
+# 提交要发生在响应发出之前（见 app/api/route_commit.py）。
+# FastAPI 的构造函数没有 route_class 参数，改由路由对象决定：
+# 应用级路由用 app.router.route_class，子路由在 include 前统一替换。
+app.router.route_class = CommitRoute
 
 app.state.limiter = limiter
 

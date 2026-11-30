@@ -3,27 +3,27 @@
 # ============================================================
 
 # Web 框架
-fastapi==0.112.0
+fastapi==0.165.0
 uvicorn[standard]==0.30.6
 
 # 数据库
 SQLAlchemy==2.0.31
 aiosqlite==0.20.0
-aiomysql==0.2.0
+aiomysql==0.3.2
 pymysql==1.1.1
 
 # 数据校验
-pydantic==2.7.4
-pydantic-settings==2.3.4
-python-dotenv==1.0.1
+pydantic==2.14.4
+pydantic-settings==2.16.3
+python-dotenv==1.2.4
 
 # 文件处理
 openpyxl==3.1.5
 python-docx==1.1.2
 olefile==0.47
 PyMuPDF==1.27.2.3
-python-multipart==0.0.9
-Pillow==12.3.0
+python-multipart==0.0.34
+Pillow==13.0.0
 rapidocr-onnxruntime==1.4.4
 onnxruntime==1.30.0
 opencv-python==5.0.0.93
@@ -32,8 +32,8 @@ aiofiles==24.1.0
 
 # PDF 导出
 reportlab==4.2.0
-WeasyPrint==62.3
-Jinja2==3.1.4
+WeasyPrint==70.0
+Jinja2==3.1.6
 ziamath==0.13
 ziafont==0.11
 latex2mathml==3.81.1
@@ -45,13 +45,13 @@ python-pptx==1.0.2
 loguru==0.7.2
 
 # 速率限制
-slowapi==0.1.9
+slowapi==0.1.10
 
 # 数据库迁移
 alembic==1.13.2
 
 # 工具
-python-jose[cryptography]==3.3.0
+python-jose[cryptography]==3.5.0
 bcrypt==5.0.0
 
 # HTTP 客户端（LLM等运行路径使用）

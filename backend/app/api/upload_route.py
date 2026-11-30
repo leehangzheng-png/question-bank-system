@@ -3,8 +3,10 @@ from __future__ import annotations
 
 from fastapi import HTTPException, Request, params
 from fastapi.routing import APIRoute
+
+from app.api.route_commit import CommitRoute
 from loguru import logger
-from multipart.exceptions import MultipartParseError
+from python_multipart.exceptions import MultipartParseError
 from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.requests import ClientDisconnect
 
@@ -35,7 +37,7 @@ class _CleanupMultipartParser(MultiPartParser):
             raise
 
 
-class SafeUploadRoute(APIRoute):
+class SafeUploadRoute(CommitRoute):
     def get_route_handler(self):
         original = super().get_route_handler()
         if not self.body_field or not isinstance(self.body_field.field_info, params.Form):

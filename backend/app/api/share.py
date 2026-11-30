@@ -23,8 +23,9 @@ from app.schemas.common import ApiResponse, PaginatedData
 from app.services.auth_service import hash_password, verify_password
 from app.services.asset_paths import UnsafeImagePath
 from app.services.share_images import image_urls, open_shared_image, verify_image_signature
+from app.api.route_commit import CommitRoute
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 question_repo = QuestionRepo()
 
 TYPE_NAMES = {1: "单选题", 2: "多选题", 3: "判断题", 4: "填空题", 5: "简答题"}

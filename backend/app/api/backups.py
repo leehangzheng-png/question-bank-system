@@ -27,6 +27,7 @@ from app.schemas.backup_schema import (
     RestoreValidationResponse,
 )
 from app.services.backup_service import backup_service
+from app.api.route_commit import CommitRoute
 from app.services.backup_package import (
     BackupPackageLimitError,
     BackupPackageOperationError,
@@ -45,7 +46,7 @@ from app.services.sqlite_restore import (
     RestoreValidationError,
 )
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 
 
 async def _backup_response(record) -> BackupResponse:

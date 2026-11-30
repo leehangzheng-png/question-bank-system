@@ -16,8 +16,9 @@ from app.services.semantic_search_service import search_questions
 from app.schemas.common import ApiResponse
 from app.services.embedding_service import embedding_service
 from app.schemas.question_filter import Rating
+from app.api.route_commit import CommitRoute
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 
 
 class SearchTag(BaseModel):

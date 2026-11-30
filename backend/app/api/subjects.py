@@ -24,8 +24,9 @@ from sqlalchemy import select, func
 from app.models.question import Question
 from app.services.cache_service import cache, CACHE_SUBJECT_TREE
 from app.services.subject_service import subject_service, validate_hierarchy
+from app.api.route_commit import CommitRoute
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 subject_repo = SubjectRepo()
 
 

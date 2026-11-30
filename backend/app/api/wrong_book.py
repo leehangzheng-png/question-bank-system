@@ -13,8 +13,9 @@ from app.models.user import User
 from app.schemas.common import ApiResponse, PaginatedData
 from app.schemas.wrong_book import WrongBookAddResult, WrongBookItemView
 from app.services.wrong_book_service import wrong_book_service
+from app.api.route_commit import CommitRoute
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 
 
 def _view(item, question, subject_name) -> WrongBookItemView:

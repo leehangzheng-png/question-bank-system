@@ -14,8 +14,9 @@ from app.models.question_tag import QuestionTag
 from app.models.tag import Tag
 from app.models.import_record import ImportRecord
 from app.schemas.common import ApiResponse
+from app.api.route_commit import CommitRoute
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 
 TYPE_NAMES: dict[int, str] = {1: "单选题", 2: "多选题", 3: "判断题", 4: "填空题", 5: "简答题"}
 DIFFICULTY_NAMES: dict[int, str] = {1: "容易", 2: "较易", 3: "中等", 4: "较难", 5: "困难"}

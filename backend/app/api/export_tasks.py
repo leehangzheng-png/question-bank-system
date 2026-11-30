@@ -8,8 +8,9 @@ from app.middleware.export_leases import LEASE_SCOPE_KEY
 from app.schemas.common import ApiResponse, PaginatedData
 from app.schemas.export_task import ExportTaskInput, ExportTaskView
 from app.services.export_tasks.service import ExportTaskService
+from app.api.route_commit import CommitRoute
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 
 
 def get_export_task_service(request: Request) -> ExportTaskService:

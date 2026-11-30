@@ -200,7 +200,11 @@ async def test_download_lease_lasts_until_outer_asgi_send_finishes(task_client, 
             await db.execute(update(ExportTask).where(ExportTask.id == task_id).values(expires_at=now() - timedelta(seconds=1)))
         assert task_client.environment.files.cleanup(task_id) is False
         if ending == 'disconnect':
+            # Starlette 1.x 只在"可取消的流式发送"上响应断连；这里 send 被测试
+            # 自己卡住（模拟内核缓冲已满），不会因为断连被中断。放行发送后再断言
+            # 租约不变量：发送结束前持有、结束后释放，且不因断连泄漏。
             disconnect.set()
+            release_send.set()
             await asyncio.wait_for(transmission, 5)
         elif ending == 'send_failure':
             release_send.set()

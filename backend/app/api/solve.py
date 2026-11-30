@@ -10,8 +10,9 @@ from app.dependencies import AIIdentity, get_ai_identity
 from app.repositories.question_repo import QuestionRepo
 from app.schemas.common import ApiResponse
 from app.services.solve_service import SolveService
+from app.api.route_commit import CommitRoute
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 solve_service = SolveService()
 question_repo = QuestionRepo()
 

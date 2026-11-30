@@ -357,7 +357,9 @@ async def test_export_holds_image_fence_until_real_render_finishes(paper_db, tmp
         from app.api.papers import export_paper
         from app.schemas.paper_schema import PaperExportRequest
         async def direct_request():
-            async with asynccontextmanager(database.get_db)() as db:
+            from starlette.requests import Request
+            scope = {"type": "http", "method": "POST", "path": "/", "headers": [], "query_string": b""}
+            async with asynccontextmanager(database.get_db)(Request(scope)) as db:
                 user = await db.get(User, 1)
                 await export_paper(body=PaperExportRequest(format=format), paper_id=ids['paper'], db=db, current_user=user)
         exporting = asyncio.create_task(direct_request())

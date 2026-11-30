@@ -16,13 +16,14 @@ from app.schemas.auth import (
     UserInfo,
 )
 from app.schemas.common import ApiResponse
+from app.api.route_commit import CommitRoute
 from app.services.auth_service import (
     verify_password,
     create_access_token,
     get_token_expires_in,
 )
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 
 
 @router.post("/login", response_model=ApiResponse[LoginResponse])

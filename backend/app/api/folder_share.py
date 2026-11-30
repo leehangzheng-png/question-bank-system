@@ -19,8 +19,9 @@ from app.schemas.favorite import (
 from app.services.auth_service import verify_password
 from app.services.folder_share_access import ACCESS_TTL, sign_access, verify_access
 from app.services.password_work import run_password_work
+from app.api.route_commit import CommitRoute
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 
 TYPE_NAMES = {1: '单选题', 2: '多选题', 3: '判断题', 4: '填空题', 5: '简答题'}
 

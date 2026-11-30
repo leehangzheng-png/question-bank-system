@@ -10,8 +10,9 @@ from app.schemas.analysis import AnalyzeResult, BatchAnalyzeRequest, BatchAnalyz
 from app.schemas.common import ApiResponse
 from app.services.analysis_service import AnalysisService
 from app.services.tag_suggest_service import TagSuggestService
+from app.api.route_commit import CommitRoute
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 suggest_service = TagSuggestService()
 analysis_service = AnalysisService(suggest_service)
 

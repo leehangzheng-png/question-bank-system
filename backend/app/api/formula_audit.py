@@ -13,8 +13,9 @@ from app.models.question import Question
 from app.models.user import User
 from app.schemas.common import ApiResponse
 from app.services import formula_audit
+from app.api.route_commit import CommitRoute
 
-router = APIRouter()
+router = APIRouter(route_class=CommitRoute)
 
 
 @router.get("/", response_model=ApiResponse[dict])
