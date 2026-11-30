@@ -119,13 +119,17 @@ time.sleep(30)
         def observe_freeze(handle,kind,pointer,size):
             result=real_set(handle,kind,pointer,size)
             if pointer._obj.Basic.ActiveProcessLimit==0:
+                # 冻结只该挡住新成员，不该顺手清掉已在册的进程——这条必须在冻结
+                # 生效的当下判定。放到"等探针写出 result"之后再判会把探针那 2 秒里
+                # 任何无关退出（CI 上偶发的内存/调度抖动）都算成冻结越界。
+                assert child.alive(),'lowering admission must not erase the processes already in the job'
                 (tmp_path/'try-spawn').touch()
                 deadline=time.monotonic()+2
                 while not (tmp_path/'result').exists() and time.monotonic()<deadline:time.sleep(.005)
                 assert (tmp_path/'result').read_text()=='blocked'
-                assert child.alive(),'lowering admission must not prematurely erase the observed set'
             return result
         monkeypatch.setattr(native,'set_job',observe_freeze)
+        assert child.alive(),'前提：冻结前子进程仍在运行'
         job.terminate_and_wait()
         assert not child.alive()
         process.wait(timeout=2)

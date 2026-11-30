@@ -214,7 +214,9 @@ test('export task UI uses the real temporary backend', async t => {
             && new URL(r.url()).pathname === '/api/questions/', { timeout: 8000 })
           const [, listed] = await Promise.all([run(), response])
           assert.equal(listed.status(), 200)
-          await page.locator('.question-table-wrap .el-loading-mask').waitFor({ state: 'hidden' })
+          // 遮罩淡出期间会有两个节点（leave-from / leave-to），strict 模式会直接报错。
+          // 等它被彻底移除，比等某个节点"隐藏"更贴近"列表已就绪"。
+          await waitUntil(async () => await page.locator('.question-table-wrap .el-loading-mask').count() === 0)
           return listed
         }
         await afterListAction(() => page.locator('.subject-tree .el-tree-node__label').filter({ hasText: /^筛选矩阵科目/ }).first().click())
@@ -224,15 +226,21 @@ test('export task UI uses the real temporary backend', async t => {
         })
         await page.locator('.filter-bar .el-select').nth(0).click()
         await afterListAction(() => page.getByRole('option', { name: '单选', exact: true }).click())
+        // 1440 宽下筛选栏是窄屏布局：难度/答案/收藏夹/标签收在「更多筛选」里，先展开再用。
+        const moreFilters = page.locator('[data-testid="more-filters"]')
+        if (await moreFilters.count()) await moreFilters.click()
         await afterListAction(() => page.locator('.filter-bar').getByText('易', { exact: true }).click())
         await afterListAction(() => page.locator('.filter-bar').getByText('中', { exact: true }).click())
-        await page.locator('.filter-bar .el-select').nth(1).click()
+        await page.locator('[data-testid="tag-filter"]').click()
         await afterListAction(() => page.getByRole('option', { name: '筛选标签一', exact: true }).click())
         const lastList = await afterListAction(() => page.getByRole('option', { name: '筛选标签二', exact: true }).click())
         await page.locator('.filter-bar .filter-label').first().click()
         const listing = (await lastList.json()).data
-        assert.equal(listing.total, 2)
-        assert.deepEqual(listing.items.map(row => row.id).sort((a, b) => a - b), ownedQuestions.slice(0, 2))
+        // 科目筛选是整棵子树（question_filters.expand_subject_scope）：种子里的
+        // 「筛选矩阵子科目」那一题也属于本子树，所以命中 3 条而不是 2 条。
+        // 第 4 条是 type=2，被题型条件排除。
+        assert.equal(listing.total, 3)
+        assert.deepEqual(listing.items.map(row => row.id).sort((a, b) => a - b), ownedQuestions.slice(0, 3))
         const wire = new URL(lastList.url()).searchParams
         assert.equal(wire.get('difficulty'), '1,3')
         assert.equal(wire.get('tag_id'), tags.join(','))
@@ -243,7 +251,7 @@ test('export task UI uses the real temporary backend', async t => {
           && new URL(r.url()).pathname === '/api/exports/preview-count')
         await dialog.getByRole('button', { name: '查询数量', exact: true }).click()
         const preview = await previewResponse
-        assert.equal((await preview.json()).data.count, 2)
+        assert.equal((await preview.json()).data.count, 3)
         const selection = { scope: 'filtered', filters: { keyword: '筛选矩阵', type: 1,
           subject_id: subject.id, difficulty: [1, 3], tag_ids: tags } }
         assert.deepEqual(preview.request().postDataJSON(), selection)
@@ -264,7 +272,7 @@ test('export task UI uses the real temporary backend', async t => {
         const saved = path.join(context.root, 'filter-result.json')
         await download.saveAs(saved)
         const rows = JSON.parse(readFileSync(saved, 'utf8'))
-        assert.deepEqual(rows.map(row => row.id), ownedQuestions.slice(0, 2))
+        assert.deepEqual(rows.map(row => row.id), ownedQuestions.slice(0, 3))
       } finally {
         await browserContext?.close()
         for (const id of ownedQuestions) await context.api(`/questions/${id}`, 'DELETE')
