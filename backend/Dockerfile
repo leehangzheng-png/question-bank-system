@@ -4,11 +4,13 @@
 FROM python:3.12-slim
 
 # 安装系统依赖（WeasyPrint PDF 渲染 + 中文字体）
+# 注意：python:3.12-slim 现在基于 Debian trixie，gdk-pixbuf 的开发包已改名
+# （bookworm 起是 libgdk-pixbuf-2.0-dev，旧的 libgdk-pixbuf2.0-dev 已无候选）。
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libcairo2-dev \
     libpango1.0-dev \
-    libgdk-pixbuf2.0-dev \
+    libgdk-pixbuf-2.0-dev \
     libffi-dev \
     fonts-noto-cjk \
     fonts-wqy-microhei \
