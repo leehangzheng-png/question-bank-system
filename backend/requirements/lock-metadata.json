@@ -3,10 +3,10 @@
   "python": "3.12",
   "sha256": {
     "requirements/runtime.in": "df717888f28706a31d8214f5885f62e56f94e88ee66afa1fa4c0226aef91314f",
-    "requirements/dev.in": "587c184327a92458c40e8e583c1aa5122ceb8e8564bfa401cb3ebc2548e87689",
+    "requirements/dev.in": "156ad099c8a8be91124ccddbcb45333dbd28b130071baf44e852a19d1121c404",
     "requirements/math-ocr.in": "d753b37d8ebc81770bedcb95d7e5edb8ea3e79dd038eaff8f23a74bd47758262",
     "requirements.txt": "3eee225a25fc9fc74b5f4f2cc7364ab056dfcfecf88d006d28d5dffe165d13e6",
-    "requirements-dev.txt": "aa59abc43a62edd067b92aed8ccd045cea56e7c1ee6a41d389413c7b93efa9f0",
+    "requirements-dev.txt": "f20a83dac1f24293f7743c5f41862693e56e28fdacda81a794afd95d24f667f6",
     "requirements-math-ocr.txt": "e337e195ac6c21364e4bce0c241fd27c9fe822f827978f7245b7127ee7b73b12"
   }
 }

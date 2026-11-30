@@ -9,6 +9,7 @@ from app.exceptions import BadRequestError, NotFoundError
 from app.main import ROUTE_REGISTRY, app
 from app.api import imports as api
 from app.services.import_batch import service, worker
+from tests.route_helpers import registered_paths
 from tests.import_batch_support import (
     batch_env, docx_bytes, owner, stub_extraction, two_choice_questions, write_corpus,
 )
@@ -19,22 +20,7 @@ PAPER = '培优专题/专题1.4 有理数的乘除（人教版）（原卷版）
 pytestmark = pytest.mark.asyncio
 
 
-def registered_paths(application) -> set[str]:
-    """摊平已注册路径。
 
-    FastAPI 0.165 起 `include_router` 是惰性的：`app.routes` 里放的是
-    `_IncludedRouter` 代理，真正的 `APIRoute` 在它的 `original_router` 里，
-    且内层 path 不带前缀（前缀记在 `include_context.prefix`）。
-    """
-    paths = set()
-    for route in application.routes:
-        context = getattr(route, 'include_context', None)
-        if context is None:
-            paths.add(route.path)
-            continue
-        for inner in route.original_router.routes:
-            paths.add(context.prefix + inner.path)
-    return paths
 
 
 @pytest_asyncio.fixture
