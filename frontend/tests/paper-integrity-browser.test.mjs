@@ -125,6 +125,9 @@ test('BIZ03 paper editor transaction journeys', async t => {
       const button = page.getByRole('button', {name: '保存修改', exact: true})
       await button.dblclick()
       await page.waitForFunction(() => document.querySelector('.el-button.is-loading'))
+      // 按钮进入 loading 是同步的，请求还在微任务里；等它真正发出再数请求条数。
+      const deadline = Date.now() + 5000
+      while (!writes.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25))
       assert.equal(writes.length, 1)
       assert.equal(await page.getByPlaceholder('试卷标题').isDisabled(), true)
       assert.equal(await page.getByRole('button', {name: '移除', exact: true}).isDisabled(), true)

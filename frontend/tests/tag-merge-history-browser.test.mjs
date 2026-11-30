@@ -76,7 +76,9 @@ test('tag history exposes records beyond twenty and honest restoration boundarie
         const next = dialog.getByRole('button', { name: '下一页', exact: true })
         assert.equal(await next.count(), 1, '超过二十条记录必须能继续翻页')
         await next.click()
-        await page.waitForFunction(() => document.querySelector('[data-testid="merge-log-table"]')?.innerText.includes('历史源1'))
+        // 等"第二页独有"的标记：历史源1 是 历史源10~19 的前缀，等它等于没等。
+        await page.waitForFunction(() => document.querySelector('[data-testid="merge-log-table"]')
+          ?.innerText.includes('历史恢复信息不完整'))
         assert.equal(await table.locator('.el-table__row').count(), 1)
         assert.equal(await next.isDisabled(), true)
         assert.ok(reads.some(read => read.offset === 20), '下一页请求必须读取旧记录')

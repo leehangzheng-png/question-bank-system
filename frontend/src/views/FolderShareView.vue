@@ -25,7 +25,7 @@
     <template v-else>
       <div class="toolbar">
         <span class="hint">答案默认隐藏，打开开关查看答案与解析</span>
-        <el-switch v-model="reveal" active-text="显示答案与解析" @change="loadItems(1)" />
+        <el-switch v-model="reveal" active-text="显示答案与解析" @change="value => loadItems(1, Boolean(value))" />
       </div>
 
       <div class="list">
@@ -125,7 +125,7 @@ async function verify() {
   }
 }
 
-async function loadItems(targetPage: number | Event = 1) {
+async function loadItems(targetPage: number | Event = 1, revealOverride?: boolean) {
   const request = ++itemsRequest
   const current = () => mounted && request === itemsRequest
   const next = typeof targetPage === 'number' ? targetPage : 1
@@ -133,7 +133,7 @@ async function loadItems(targetPage: number | Event = 1) {
   loadingItems.value = true
   try {
     const res = await getFolderShareItems(token, {
-      page: next, page_size: pageSize.value, reveal: reveal.value, access: access.value,
+      page: next, page_size: pageSize.value, reveal: revealOverride ?? reveal.value, access: access.value,
     })
     if (!current()) return
     items.value = res.data.data.items

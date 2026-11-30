@@ -148,7 +148,7 @@
               <InlineQuestionText :text="row.content || ''" :images="row.images || []" compact lazy :thumb="320" />
               <div v-if="row.options && row.options.length" class="question-options-cell">
                 <div v-for="(opt, i) in row.options" :key="i" class="option-row">
-                  <span class="option-label">{{ optionLabel(i) }}</span>
+                  <span class="option-label">{{ optionLabel(Number(i)) }}</span>
                   <InlineQuestionText :text="stripOptionLabel(opt)" :images="row.images || []" compact lazy :thumb="320" />
                 </div>
               </div>

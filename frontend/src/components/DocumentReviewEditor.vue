@@ -7,7 +7,7 @@
         <el-form-item label="图片加入位置">
           <el-select v-model="imageTarget" aria-label="图片加入位置">
             <el-option label="题干" value="content_full" />
-            <el-option v-for="(_option, index) in fields.options || []" :key="index" :label="`选项 ${String.fromCharCode(65 + index)}`" :value="`option:${index}`" />
+            <el-option v-for="(_option, index) in fields.options || []" :key="index" :label="`选项 ${String.fromCharCode(65 + Number(index))}`" :value="`option:${index}`" />
             <el-option label="解析 / 来源核对" value="explanation" />
             <el-option v-if="fields.type === 4 || fields.type === 5" label="答案" value="answer" />
           </el-select>
@@ -30,21 +30,21 @@
       <el-form-item v-if="fields.type === 1 || fields.type === 2" label="选项">
         <div class="review-options">
           <div v-for="(_option, index) in fields.options || []" :key="index" class="review-option-edit">
-            <el-input v-model="fields.options![index]" :aria-label="`选项${String.fromCharCode(65 + index)}`" />
-            <el-button @click="removeOption(index)" :disabled="(fields.options?.length || 0) <= 2">删除选项</el-button>
+            <el-input v-model="fields.options![index]" :aria-label="`选项${String.fromCharCode(65 + Number(index))}`" />
+            <el-button @click="removeOption(Number(index))" :disabled="(fields.options?.length || 0) <= 2">删除选项</el-button>
           </div>
           <el-button @click="fields.options?.push('')" :disabled="(fields.options?.length || 0) >= 8">添加选项</el-button>
         </div>
       </el-form-item>
       <el-form-item label="答案">
         <el-radio-group v-if="fields.type === 1" v-model="fields.answer">
-          <el-radio v-for="(option, index) in fields.options || []" :key="index" :value="String.fromCharCode(65 + index)">
-            {{ String.fromCharCode(65 + index) }}. {{ stripLabel(option) }}
+          <el-radio v-for="(option, index) in fields.options || []" :key="index" :value="String.fromCharCode(65 + Number(index))">
+            {{ String.fromCharCode(65 + Number(index)) }}. {{ stripLabel(option) }}
           </el-radio>
         </el-radio-group>
         <el-checkbox-group v-else-if="fields.type === 2" v-model="fields.answer">
-          <el-checkbox v-for="(option, index) in fields.options || []" :key="index" :value="String.fromCharCode(65 + index)">
-            {{ String.fromCharCode(65 + index) }}. {{ stripLabel(option) }}
+          <el-checkbox v-for="(option, index) in fields.options || []" :key="index" :value="String.fromCharCode(65 + Number(index))">
+            {{ String.fromCharCode(65 + Number(index)) }}. {{ stripLabel(option) }}
           </el-checkbox>
         </el-checkbox-group>
         <el-radio-group v-else-if="fields.type === 3" v-model="fields.answer">

@@ -90,7 +90,9 @@ test('folder sharing: public page, password gate and owner dialog', async t => {
       assert.match(await page.locator('.share-head h1').innerText(), /分享夹/)
       assert.doesNotMatch(await page.locator('.item').first().innerText(), /答案：|57/)
       await page.getByText('显示答案与解析', { exact: false }).click()
-      await page.waitForFunction(() => document.querySelector('.item')?.innerText.includes('答案'))
+      // 开关一变 v-if 立刻渲染答案块，但新数据还在路上：等"真实答案"出现，
+      // 而不是等泛泛的"答案"两个字（旧数据也会有）。
+      await page.waitForFunction(() => document.querySelector('.item')?.innerText.includes('57'))
       assert.match(await page.locator('.item').first().innerText(), /57/)
     })
 

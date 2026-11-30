@@ -115,6 +115,9 @@ test('AI03 immutable application/retry and metadata refresh', async t => {
           } else { await select(0); await select(1) }
           await retry.click()
           await retry.waitFor({ state: 'hidden' })
+          // 按钮隐藏只说明进入了"分析中"，请求可能还在下一个微任务里；等它真的发出来再比。
+          const deadline = Date.now() + 5000
+          while (requests.length < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25))
           assert.deepEqual(requests[1], requests[0], 'retry must retain IDs, mode and UUID despite selection/reload')
         } else if (mode === 'in-flight') {
           await page.waitForFunction(() => document.querySelector('.el-button.is-loading'))

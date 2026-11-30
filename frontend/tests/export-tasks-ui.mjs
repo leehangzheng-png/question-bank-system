@@ -305,6 +305,7 @@ test('export task UI uses the real temporary backend', async t => {
         await dialog.getByRole('button', { name: '重试创建', exact: true }).waitFor()
         await dialog.getByRole('button', { name: '重试创建', exact: true }).click()
         await dialog.locator('[data-testid="export-task-id"]').waitFor()
+        await waitUntil(() => inputs.length === 2)
         assert.equal(inputs.length, 2)
         assert.equal(inputs[0].request_id, inputs[1].request_id)
       } finally { await browserContext.close() }
@@ -598,6 +599,7 @@ test('export task UI uses the real temporary backend', async t => {
         await dialog.getByRole('button', { name: '重试创建', exact: true }).waitFor()
         await dialog.getByRole('button', { name: '重试创建', exact: true }).click()
         await taskBox(dialog).getByText('导出成功', { exact: true }).waitFor({ timeout: 10000 })
+        await waitUntil(() => inputs.length === 2)
         assert.equal(inputs.length, 2)
         assert.match(inputs[0].request_id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
         assert.equal(inputs[0].request_id, inputs[1].request_id)
