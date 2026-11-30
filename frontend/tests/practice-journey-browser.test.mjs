@@ -29,6 +29,13 @@ test('UI06 authoritative practice journeys', async t => {
   await vite.listen()
   const browser = await chromium.launch({headless: true})
   const origin = `http://127.0.0.1:${vite.httpServer.address().port}`
+  // 首个用例的 page.goto 要等 Vite 现编译 /practice 整条模块链，CI 冷启动常常超过
+  // 各用例自己的 3000ms 默认超时（日志里就是 goto: Timeout 3000ms exceeded）。
+  // 先单独热身一次，把编译成本挡在断言之外；热身失败不影响后面的断言。
+  const warm = await browser.newContext()
+  try {
+    await (await warm.newPage()).goto(origin + '/practice', {waitUntil: 'load', timeout: 60000})
+  } catch { /* 只为触发模块编译 */ } finally { await warm.close() }
   const scenario = async (name, config, run) => t.test(name, async () => {
     const context = await browser.newContext({viewport: {width: 1500, height: 1000}})
     const page = await context.newPage()
