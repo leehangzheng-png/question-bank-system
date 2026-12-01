@@ -23,3 +23,27 @@ Include:
 - Do not expose the development server directly to the internet.
 - Keep `.env`, `backend/data/`, `backend/uploads/` and `backend/backups/` out of Git.
 - Rotate the administrator password after moving an installation or sharing a machine.
+
+## Dependency alerts: reviewed and accepted
+
+Dependabot reports once per manifest, so a single advisory appears once for every file that
+pins the package (`runtime.in`, `dev.in`, `requirements.txt`, `requirements-dev.txt` and the
+optional `math-ocr.in` / `requirements-math-ocr.txt`). The groups below were reviewed and
+dismissed deliberately — not suppressed. Re-check them before a release:
+
+```bash
+pip-audit -r backend/requirements.txt --no-deps         # what ships in the image
+pip-audit -r backend/requirements-dev.txt --no-deps     # test tooling
+npm audit --omit=dev && npm audit                      # frontend: production, then all
+```
+
+| Group | Alerts | Why it is accepted |
+|---|---|---|
+| `python-jose` 3.5.0 — algorithm confusion guard bypassed by DER-encoded public keys (PYSEC-2026-4298) | 4 | Tokens are HS256 only: signed and verified with this deployment's own symmetric `SECRET_KEY`, and no externally supplied asymmetric key ever reaches `jwt.decode`. Upstream has no fixed version (checked 3.5.0). |
+| `ecdsa` 0.19.2 — Minerva timing attack on P-256 (PYSEC-2026-1325) | 2 | Transitive dependency of `python-jose`. The application never uses ECDSA keys or its signing API. Upstream treats the side channel as out of scope, so no fixed release exists. |
+| `transformers` 4.57.6 — model-loading code paths in the optional math OCR extra | 10 | Present only in `requirements/math-ocr.in`, a local-only optional extra that neither the Docker image nor CI installs. The OCR models the app uses are local ONNX files; nothing is downloaded from a model hub at runtime. A transformers 5.x upgrade cannot be verified by this repository's CI. |
+| `vite` / `launch-editor` / `esbuild` / `minimatch` / `vue-tsc` — development server and type checker | 10 | Development-only tooling. These paths run on a developer machine (`npm run dev`, `npm run typecheck`) and never ship: `frontend/dist/` contains none of them, and production serves prebuilt static files from the backend. |
+
+If any assumption above stops holding — a future change starts accepting asymmetric keys,
+loads a model from a remote hub, or ships the development tooling — the matching alerts must
+be re-opened and fixed instead of dismissed again.
