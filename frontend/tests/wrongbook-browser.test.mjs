@@ -17,6 +17,12 @@ test('wrong book page lists, removes, and offers a manual practice entry', async
     fs: {allow: [process.cwd(), realpathSync('node_modules')]}}})
   await vite.listen()
   const browser = await chromium.launch({headless: true})
+  // 文件内第一次导航要现编译该路由的模块链，CI 冷启动会超过用例自己的默认超时；
+  // 先热身一次，把编译成本挡在断言之外（热身失败不影响用例）。
+  const warm = await browser.newContext()
+  try {
+    await (await warm.newPage()).goto('http://127.0.0.1:' + vite.httpServer.address().port + '/wrong-book', {waitUntil: 'load', timeout: 60000})
+  } catch { /* 只为触发模块编译 */ } finally { await warm.close() }
   const context = await browser.newContext({viewport: {width: 1400, height: 900}})
   const page = await context.newPage()
   page.setDefaultTimeout(4000)

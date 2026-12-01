@@ -14,6 +14,12 @@ async function setup(run) {
     fs: { allow: [process.cwd(), realpathSync('node_modules')] } } })
   await vite.listen()
   const browser = await chromium.launch({ headless: true })
+  // 文件内第一次导航要现编译该路由的模块链，CI 冷启动会超过用例自己的默认超时；
+  // 先热身一次，把编译成本挡在断言之外（热身失败不影响用例）。
+  const warm = await browser.newContext()
+  try {
+    await (await warm.newPage()).goto(`http://127.0.0.1:${vite.httpServer.address().port}/questions`, {waitUntil: 'load', timeout: 60000})
+  } catch { /* 只为触发模块编译 */ } finally { await warm.close() }
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
     page.setDefaultTimeout(4000)

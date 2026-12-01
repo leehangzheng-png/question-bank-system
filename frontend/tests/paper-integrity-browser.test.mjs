@@ -16,6 +16,13 @@ test('BIZ03 paper editor transaction journeys', async t => {
   await vite.listen()
   const browser = await chromium.launch({headless: true})
   const origin = `http://127.0.0.1:${vite.httpServer.address().port}`
+  // 文件内第一次导航要等 Vite 现编译 /papers 的模块链，CI 上会超过用例自己的
+  // 3500ms 默认导航超时（CI 日志：page.goto: Timeout 3500ms exceeded）。
+  // 先热身一次，把编译成本挡在断言之外；热身失败不影响后面的用例。
+  const warm = await browser.newContext()
+  try {
+    await (await warm.newPage()).goto(origin + '/papers', {waitUntil: 'load', timeout: 60000})
+  } catch { /* 只为触发模块编译 */ } finally { await warm.close() }
   const scenario = async (name, config, run) => t.test(name, async () => {
     const context = await browser.newContext({viewport: {width: 1500, height: 1000}})
     const page = await context.newPage()

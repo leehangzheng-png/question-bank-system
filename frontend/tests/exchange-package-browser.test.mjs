@@ -20,6 +20,9 @@ async function setup(run, role = 'admin') {
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
     page.setDefaultTimeout(5000)
+    // 首个页面要现编译该路由的模块链，CI 冷启动会超过元素等待用的 5s；
+    // 只放宽"导航"这一项，元素断言仍按 5s。
+    page.setDefaultNavigationTimeout(20000)
     await page.addInitScript(role => {
       localStorage.setItem('auth_token', 'exchange-test')
       localStorage.setItem('auth_user', JSON.stringify({ id: 1, username: 'admin', role }))
