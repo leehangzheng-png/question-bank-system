@@ -1,5 +1,7 @@
 # 题库管理系统
 
+[![CI](https://github.com/leehangzheng-png/question-bank-system/actions/workflows/ci.yml/badge.svg)](https://github.com/leehangzheng-png/question-bank-system/actions/workflows/ci.yml)
+
 一个自托管的题库管理与答题练习系统：题目 CRUD、科目树、标签、AI 辅助录入、题库包导入导出、组卷、练习与错题本、统计、分享和备份恢复。
 
 > 当前定位是 **Windows / SQLite 本机优先**，也提供 Docker 与 MySQL 配置入口。首次启动必须显式设置管理员口令，项目不提供默认口令。

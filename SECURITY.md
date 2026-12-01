@@ -15,6 +15,12 @@ Include:
 - impact;
 - whether any secret or real data was exposed.
 
+## Automated scanning
+
+- Dependabot alerts are enabled; reviewed and accepted advisories are listed above.
+- Secret scanning and push protection are enabled on this repository. If a push is blocked, please remove the credential instead of bypassing the protection; report the exposure privately if it was ever committed.
+- `.github/workflows/ci.yml` contains two obviously fake credentials (`ci-only-…`). They are only passed to an ephemeral container during the smoke test and are not production credentials. If push protection flags them on a workflow edit, allow that exact string for this repository.
+
 ## Deployment baseline
 
 - Never ship a default administrator password.
