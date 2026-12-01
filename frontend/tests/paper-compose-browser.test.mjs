@@ -132,7 +132,9 @@ test('paper compose workbench', async t => {
       await enter()
       const card = page.locator('.qcard').filter({hasText: '第二道解答题'})
       await card.getByTestId('pick').click()
-      // 加入后页签自动回到预览，切到结构数条目
+      // 加题后页签会自动回到预览：先等"题数 3"确认这次加入真的生效，
+      // 再切结构页签——否则可能点在"正在切页签"的空档上，rail 永远不出现第 3 条。
+      await page.waitForFunction(() => /题数\s*3/.test(document.querySelector('.compose-bar')?.innerText || ''))
       await page.getByTestId('tab-struct').click()
       await page.waitForFunction(() => document.querySelectorAll('.rail .item').length === 3)
       assert.match(await card.innerText(), /已在卷中/)
