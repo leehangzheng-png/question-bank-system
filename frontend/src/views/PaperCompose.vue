@@ -318,8 +318,15 @@ async function paginate() {
   await nextTick()
   const host = measureHost.value
   const usable = SHEET_HEIGHT - PAD_Y * 2 - FOOTER
+  // 块高连同上下 margin 一起算：预览的块用 padding 排间距，但外层若有 margin
+  // getBoundingClientRect 不计入，会和 PDF 的实际流量差出几像素一页。
   const heights = host
-    ? Array.from(host.children).map(child => (child as HTMLElement).getBoundingClientRect().height)
+    ? Array.from(host.children).map(child => {
+      const el = child as HTMLElement
+      const style = getComputedStyle(el)
+      return el.getBoundingClientRect().height
+        + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0)
+    })
     : []
   const ranges: { start: number; end: number }[] = []
   let start = 0

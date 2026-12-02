@@ -190,6 +190,22 @@ test('paper compose workbench', async t => {
       assert.equal(scaleRequests[0].image_scale, 'large', '导出请求必须带上当前图片大小')
     })
 
+    await scenario('预览里每题都留出与 PDF 同口径的答题空间', async ({page, enter}) => {
+      await enter()
+      // 试卷 12 自带两道题（选择题 + 判断题），预览里应已经排好
+      const questions = page.locator('.sheet .pb-question')
+      await questions.first().waitFor()
+      const count = await questions.count()
+      assert.ok(count >= 2, '预览应至少有 2 道题，实际 ' + count)
+      // 选择题/判断题 8mm ≈ 26px；每道题后面都要有一条 60% 分隔线
+      for (let i = 0; i < count; i += 1) {
+        const box = questions.nth(i)
+        const padding = await box.evaluate(el => getComputedStyle(el.querySelector('.pb-answer-short, .pb-answer-tall')).paddingBottom)
+        assert.match(padding, /^(26|53)px$/, '答题空间应为 26px（8mm）或 53px（15mm），实际 ' + padding)
+        assert.equal(await box.locator('.pb-rule').count(), 1, '每题后面要有分隔线')
+      }
+    })
+
     await scenario('选择/取消按钮贴在题目卡片的右下角', async ({page, enter}) => {
       await enter()
       // 按钮跟着视线走：判断题面内容有多长，动作都在右下角同一处
