@@ -12,6 +12,20 @@ import { openMoreActions } from './headerActions.mjs'
  * 这个页面存在的理由：后端拿不到 KaTeX，但用户真正踩到的乱码（多打 `$` 变成 `$$`、
  * `\angleECF` 这种命令粘连字母）不需要完整解析器就能判定——判定规则与前端扫描器同一套。
  */
+// 详情弹窗是异步拉的：`v-if="question"` 在请求回来前渲染不出任何正文，
+// 只等 .el-dialog 出现就断言内容 = 用「弹窗开了」冒充「详情到了」，CI 慢一点就假红。
+async function waitForDialogText(page, needle, timeout = 8000) {
+  try {
+    await page.waitForFunction(
+      text => Array.from(document.querySelectorAll('.el-dialog'))
+        .some(dialog => (dialog.textContent || '').includes(text)),
+      needle, {timeout})
+  } catch (error) {
+    const dialogs = await page.locator('.el-dialog').allInnerTexts().catch(() => [])
+    throw new Error('等不到对话框里的「' + needle + '」：实际 ' + JSON.stringify(dialogs))
+  }
+}
+
 const ISSUES = [
   { question_id: 9001, field_name: 'content', field_label: '题干', kind: 'unclosed',
     kind_label: '定界符没配对', detail: '开界符找不到结束符，整段会显示成原文', snippet: '已知 $\\angle ABC，又 $$x=1' },
@@ -29,7 +43,7 @@ test('formula audit lists problems and opens the question for editing', async t 
   const origin = 'http://127.0.0.1:' + vite.httpServer.address().port
   const contexts = []
 
-  const open = async ({issues = ISSUES, summary = SUMMARY} = {}) => {
+  const open = async ({issues = ISSUES, summary = SUMMARY, detailDelay = 0} = {}) => {
     const context = await browser.newContext({viewport: {width: 1400, height: 950}})
     contexts.push(context)
     const page = await context.newPage()
@@ -53,6 +67,7 @@ test('formula audit lists problems and opens the question for editing', async t 
         return reply(route, {summary, items: rows, total: rows.length, page: 1, page_size: 20, kind})
       }
       if (/^\/api\/questions\/\d+$/.test(url.pathname)) {
+        if (detailDelay) await new Promise(resolve => setTimeout(resolve, detailDelay))
         return reply(route, {id: 9001, type: 1, subject_id: 1, difficulty: 3, content: '体检打开的题目',
           options: ['A. 1', 'B. 2'], answer: 'A', answer_status: 'confirmed', explanation: null,
           images: [], tag_names: [], subject_name: '数学', created_at: '2026-11-16T00:00:00',
@@ -103,6 +118,18 @@ test('formula audit lists problems and opens the question for editing', async t 
       await page.getByRole('button', {name: '打开题目'}).first().click()
       const dialog = page.locator('.el-dialog').filter({hasText: '题目详情'})
       await dialog.waitFor()
+      await waitForDialogText(page, '体检打开的题目')
+      assert.match(await dialog.innerText(), /体检打开的题目/)
+    })
+
+    await t.test('slow detail response still ends with the stem, not an empty dialog', async () => {
+      const {page} = await open({detailDelay: 1200})
+      await page.goto(origin + '/formula-audit')
+      await page.locator('[data-testid="audit-table"] .el-table__row').first().waitFor()
+      await page.getByRole('button', {name: '打开题目'}).first().click()
+      const dialog = page.locator('.el-dialog').filter({hasText: '题目详情'})
+      await dialog.waitFor()
+      await waitForDialogText(page, '体检打开的题目')
       assert.match(await dialog.innerText(), /体检打开的题目/)
     })
 
