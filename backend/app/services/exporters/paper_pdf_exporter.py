@@ -56,6 +56,7 @@ class PaperPdfExporter:
         watermark: bool = True,
         username: str = "",
         image_scale: str = "medium",
+        cover_page: bool = False,
     ) -> io.BytesIO:
         """导出试卷为 PDF。
 
@@ -93,16 +94,24 @@ class PaperPdfExporter:
 
         story = []
 
-        # === 标题页 ===
-        story.append(Spacer(1, 40*mm))
+        # === 卷首（与试题同页，不再单独占一整页）===
+        # 旧版把标题单独排成一页，页尾会留下半页空白；现在标题块压缩到约 60mm，
+        # 下面直接接第一道题。需要正式封面时传 cover_page=True。
+        if cover_page:
+            story.append(Spacer(1, 40*mm))
+        else:
+            story.append(Spacer(1, 6*mm))
         story.append(Paragraph(f"<b>{_plain(paper.title or '试卷')}</b>", cn["title"]))
-        story.append(Spacer(1, 10*mm))
+        story.append(Spacer(1, 4*mm))
         story.append(Paragraph(f"总分：{paper.total_score}分　时间：{paper.time_limit_minutes or '不限'}分钟", cn["info"]))
-        story.append(Spacer(1, 8*mm))
+        story.append(Spacer(1, 4*mm))
         story.append(HRFlowable(width="90%", thickness=1, color="#333"))
-        story.append(Spacer(1, 8*mm))
+        story.append(Spacer(1, 4*mm))
         story.append(Paragraph("准考证号：________________　　姓名：________________　　得分：________", cn["info"]))
-        story.append(PageBreak())
+        if cover_page:
+            story.append(PageBreak())
+        else:
+            story.append(Spacer(1, 6*mm))
 
         # === 试题（按题型分大题；题号仍连续，参考答案顺序与之对齐）===
         flow = []
@@ -137,8 +146,9 @@ class PaperPdfExporter:
                 story.extend(pdf_field(labelled_option(option,index),images,settings.UPLOAD_DIR,cn['options'],
                                        max_width=option_box[0],max_height=option_box[1],renderer=renderer))
 
-            # 答题空间
-            story.append(Spacer(1, 15*mm))
+            # 答题空间：选择题/判断题只需写字母，留 8mm；填空与解答题留 15mm
+            answer_gap = 8*mm if q.get("type") in (1, 2, 3) else 15*mm
+            story.append(Spacer(1, answer_gap))
             story.append(HRFlowable(width="60%", thickness=0.5, color="#ddd", spaceAfter=5*mm))
 
         # === 答题纸 ===
