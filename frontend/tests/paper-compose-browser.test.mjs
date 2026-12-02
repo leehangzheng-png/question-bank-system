@@ -146,20 +146,48 @@ test('paper compose workbench', async t => {
       assert.equal(await page.locator('.rail .item').count(), 3)
       assert.equal(await page.locator('.rail .item.sel').count(), 1)
     })
-    await scenario('A4 预览里的图片也按版心比例收口（80% 宽 / 20% 高）', async ({page, enter}) => {
+    await scenario('A4 预览的图片大小可选小/中/大，并与导出请求一致', async ({page, enter}) => {
+      const scaleRequests = []
+      await page.route('**/api/papers/*/export', async route => {
+        scaleRequests.push(route.request().postDataJSON())
+        return route.fulfill({status: 200, contentType: 'application/pdf', body: 'PDF'})
+      })
       await enter()
       await page.locator('.qcard').filter({hasText: '第二道解答题'}).getByTestId('pick').click()
       const image = page.locator('.sheet .inline-field-image img').first()
       await image.waitFor()
-      // 纸面 794×1123、内边距 56/62 -> 版心 670×1011；图片上限与 PDF/Word 导出同口径
-      const limits = await image.evaluate(el => {
+      // 纸面 794×1123、内边距 56/62 -> 版心 670×1011；三档与后端纸面比例一一对应
+      const limits = () => image.evaluate(el => {
         const style = getComputedStyle(el)
-        return { height: style.maxHeight, width: style.maxWidth }
+        return style.maxHeight + ' x ' + style.maxWidth
       })
-      assert.equal(limits.height, '202px', '图片高度上限应为版心高的 20%')
-      assert.equal(limits.width, '536px', '图片宽度上限应为版心宽的 80%')
-      const box = await image.boundingBox()
-      assert.ok(box.height <= 202.5, '预览图片高度不得越界，实际 ' + box.height)
+      assert.equal(await limits(), '202px x 536px', '默认中档：高 20% / 宽 80%')
+
+      const pickScale = async label => {
+        await page.getByTestId('image-scale').click()
+        await page.locator('.el-select-dropdown__item').filter({hasText: label}).first().click()
+      }
+      await pickScale('小')
+      await page.waitForFunction(() => {
+        const img = document.querySelector('.sheet .inline-field-image img')
+        return img && getComputedStyle(img).maxHeight === '121px'
+      })
+      assert.equal(await limits(), '121px x 402px', '小档：高 12% / 宽 60%')
+      await pickScale('大')
+      await page.waitForFunction(() => {
+        const img = document.querySelector('.sheet .inline-field-image img')
+        return img && getComputedStyle(img).maxHeight === '283px'
+      })
+      assert.equal(await limits(), '283px x 603px', '大档：高 28% / 宽 90%')
+
+      // 导出请求要带上当前档位，导出的 PDF 才会与预览一致
+      await page.locator('.compose-bar').getByRole('button', {name: '导出'}).click()
+      await page.locator('[data-testid="export-image-scale"]').waitFor()
+      await page.locator('.el-dialog__footer button.el-button--primary').click()
+      const deadline = Date.now() + 5000
+      while (scaleRequests.length === 0 && Date.now() < deadline) await page.waitForTimeout(50)
+      assert.equal(scaleRequests.length, 1, '应发出一次导出请求；当前地址 ' + page.url())
+      assert.equal(scaleRequests[0].image_scale, 'large', '导出请求必须带上当前图片大小')
     })
 
     await scenario('选择/取消按钮贴在题目卡片的右下角', async ({page, enter}) => {

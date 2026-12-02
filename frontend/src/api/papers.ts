@@ -71,6 +71,11 @@ export function reorderPaperQuestions(id: number, items: QuestionScoreItem[], ve
 }
 
 // Export
-export function exportPaper(id: number, format: 'pdf' | 'docx', includeAnswers = false, watermark = true) {
-  return apiClient.post(`/papers/${id}/export`, { format, include_answers: includeAnswers, watermark }, { responseType: 'blob' })
+export function exportPaper(
+  id: number, format: 'pdf' | 'docx', includeAnswers = false, watermark = true,
+  imageScale: 'small' | 'medium' | 'large' = 'medium',
+) {
+  return apiClient.post(`/papers/${id}/export`,
+    { format, include_answers: includeAnswers, watermark, image_scale: imageScale },
+    { responseType: 'blob' })
 }

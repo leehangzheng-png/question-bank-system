@@ -24,7 +24,8 @@ class PaperWordExporter:
     布局：试卷标题 → 考生信息栏 → 试题 →（可选）参考答案。
     """
 
-    def export(self, paper, questions: list[dict], include_answers: bool = False) -> io.BytesIO:
+    def export(self, paper, questions: list[dict], include_answers: bool = False,
+               image_scale: str = "medium") -> io.BytesIO:
         """导出试卷为 Word 文档。
 
         Args:
@@ -47,8 +48,8 @@ class PaperWordExporter:
         section.left_margin = Cm(2.5)
         section.right_margin = Cm(2.5)
         # 图片上限与 PDF 共用同一套“版心比例”，只是版心宽度按 Word 的 25mm 页边距算
-        question_box = image_box(WORD_PAPER, 'question')
-        option_box = image_box(WORD_PAPER, 'option')
+        question_box = image_box(WORD_PAPER, 'question', image_scale)
+        option_box = image_box(WORD_PAPER, 'option', image_scale)
 
         # 设置默认字体
         style = doc.styles["Normal"]

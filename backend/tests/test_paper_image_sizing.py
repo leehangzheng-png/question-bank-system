@@ -113,3 +113,41 @@ def test_word_field_respects_the_paper_box(tmp_path):
     assert shapes[0].width <= Pt(box[0]) + Pt(0.01)
     assert shapes[0].height <= Pt(box[1]) + Pt(0.01)
     assert shapes[0].width == pytest.approx(Pt(box[0]), abs=1)
+
+
+@pytest.mark.parametrize("scale", ["small", "medium", "large"])
+def test_every_scale_stays_inside_the_text_column(scale):
+    for geometry in (PDF_PAPER, WORD_PAPER):
+        width, height = image_box(geometry, "question", scale)
+        assert 0 < width <= geometry.content_width
+        assert 0 < height <= geometry.content_height * 0.30
+
+
+def test_scales_are_ordered_small_medium_large():
+    small = image_box(PDF_PAPER, "question", "small")
+    medium = image_box(PDF_PAPER, "question", "medium")
+    large = image_box(PDF_PAPER, "question", "large")
+    assert small[1] < medium[1] < large[1]
+    assert small[0] < medium[0] < large[0]
+    # 选项图三档都要比同档题目图小
+    for scale in ("small", "medium", "large"):
+        assert image_box(PDF_PAPER, "option", scale)[1] < image_box(PDF_PAPER, "question", scale)[1]
+
+
+def test_default_scale_is_medium():
+    assert image_box(PDF_PAPER) == image_box(PDF_PAPER, "question", "medium")
+
+
+def test_unknown_scale_is_rejected():
+    with pytest.raises(ValueError):
+        image_box(PDF_PAPER, "question", "huge")
+
+
+def test_export_request_accepts_only_known_scales():
+    from pydantic import ValidationError
+    from app.schemas.paper_schema import PaperExportRequest
+
+    assert PaperExportRequest(format="pdf").image_scale == "medium"
+    assert PaperExportRequest(format="pdf", image_scale="small").image_scale == "small"
+    with pytest.raises(ValidationError):
+        PaperExportRequest(format="pdf", image_scale="gigantic")

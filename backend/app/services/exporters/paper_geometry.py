@@ -51,18 +51,25 @@ WORD_PAPER = PageGeometry(
 )
 
 # 图片上限：版心的宽/高比例。"question" 是题干/解析里的图，"option" 是选项里的图。
-IMAGE_WIDTH_RATIO = {"question": 0.80, "option": 0.45}
-IMAGE_HEIGHT_RATIO = {"question": 0.20, "option": 0.12}
+# 三档由试卷级设置选择（小/中/大），默认 medium。
+IMAGE_RATIOS = {
+    "small": {"question": (0.60, 0.12), "option": (0.34, 0.07)},
+    "medium": {"question": (0.80, 0.20), "option": (0.45, 0.12)},
+    "large": {"question": (0.90, 0.28), "option": (0.50, 0.16)},
+}
+IMAGE_SCALES = tuple(IMAGE_RATIOS)
+DEFAULT_IMAGE_SCALE = "medium"
+IMAGE_ROLES = ("question", "option")
 
-IMAGE_ROLES = tuple(IMAGE_WIDTH_RATIO)
 
-
-def image_box(geometry: PageGeometry, role: str = "question") -> tuple[float, float]:
-    """返回该角色图片允许的最大 (宽, 高)，单位为点。"""
-    if role not in IMAGE_WIDTH_RATIO:
+def image_box(geometry: PageGeometry, role: str = "question", scale: str = DEFAULT_IMAGE_SCALE) -> tuple[float, float]:
+    """返回该角色图片允许的最大 (宽, 高)，单位为点。scale 取 small/medium/large。"""
+    if role not in IMAGE_ROLES:
         raise ValueError(f"unknown image role: {role}")
-    return (geometry.content_width * IMAGE_WIDTH_RATIO[role],
-            geometry.content_height * IMAGE_HEIGHT_RATIO[role])
+    if scale not in IMAGE_RATIOS:
+        raise ValueError(f"unknown image scale: {scale}")
+    width_ratio, height_ratio = IMAGE_RATIOS[scale][role]
+    return (geometry.content_width * width_ratio, geometry.content_height * height_ratio)
 
 
 def fit_image_size(width: float, height: float, max_width: float, max_height: float) -> tuple[float, float]:

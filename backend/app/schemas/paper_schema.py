@@ -1,7 +1,7 @@
 """试卷写入合同：严格编号、有限分数、显式清空及乐观版本。"""
 from __future__ import annotations
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from pydantic import BaseModel, Field, model_validator
 
 PositiveId = Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)]
@@ -91,3 +91,5 @@ class PaperExportRequest(BaseModel):
     format: str
     include_answers: bool = False
     watermark: bool = True
+    # 图片尺寸档位：小/中/大；不传时用 default（与预览、Word 导出同一套比例）
+    image_scale: Literal["small", "medium", "large"] = "medium"

@@ -15,6 +15,11 @@
         controls-position="right" style="width: 108px" />
       <el-button :disabled="saving" @click="form.time_limit = undefined">不限时</el-button>
       <span class="sp" />
+      <span class="lbl">图片大小</span>
+      <el-select v-model="imageScale" size="small" style="width: 92px" data-testid="image-scale"
+        :disabled="saving" @change="onImageScaleChange">
+        <el-option v-for="option in IMAGE_SCALES" :key="option.value" :label="option.label" :value="option.value" />
+      </el-select>
       <span class="stat">题数 <b>{{ items.length }}</b></span>
       <span class="stat">总分 <b>{{ totalScore }}</b></span>
       <el-button type="primary" :loading="saving" :disabled="saveDisabled" @click="doSave">
@@ -129,11 +134,11 @@
             </div>
             <div class="pane-b preview-body" ref="canvasBody">
               <div class="paperwrap">
-                <div v-for="(page, pi) in pages" :key="pi" class="sheet" :style="{ zoom: appliedZoom }">
+                <div v-for="(page, pi) in pages" :key="pi" class="sheet" :style="sheetStyle">
                   <PaperBlockView v-for="b in blocks.slice(page.start, page.end)" :key="b.key" :block="b" />
                   <div class="pfoot">第 {{ pi + 1 }} 页 / 共 {{ pages.length }} 页</div>
                 </div>
-                <div v-if="!items.length" class="sheet placeholder" :style="{ zoom: appliedZoom }">
+                <div v-if="!items.length" class="sheet placeholder" :style="sheetStyle">
                   <PaperBlockView v-for="b in blocks.slice(0, pages[0] ? pages[0].end : blocks.length)"
                     :key="b.key" :block="b" />
                   <div class="pfoot">第 1 页 / 共 1 页</div>
@@ -193,6 +198,7 @@ import MathText from '@/components/MathText.vue'
 import PaperBlockView, { type PaperBlock } from '@/components/PaperBlockView.vue'
 import PaperExportDialog from '@/components/PaperExportDialog.vue'
 import { stripOptionLabel } from '@/utils/optionText'
+import { IMAGE_SCALES, SCALE_PREVIEW, readImageScale, writeImageScale, type PaperImageScale } from '@/utils/paperImageScale'
 import SubjectTree from '@/components/SubjectTree.vue'
 import { getQuestions, getQuestion, type QuestionListItem } from '@/api/questions'
 import { getFavoriteItems, type FavoriteItem } from '@/api/favorites'
@@ -330,6 +336,20 @@ async function paginate() {
   }
   pages.value = ranges.length ? ranges : [{ start: 0, end: 0 }]
 }
+
+// 图片大小档位：与导出共用同一份设置（localStorage），预览立刻跟着变
+const imageScale = ref<PaperImageScale>(readImageScale())
+function onImageScaleChange(value: PaperImageScale) {
+  writeImageScale(value)
+}
+const sheetStyle = computed(() => {
+  const size = SCALE_PREVIEW[imageScale.value]
+  return {
+    zoom: appliedZoom.value,
+    '--inline-image-max-width': size.maxWidth + 'px',
+    '--inline-image-max-height': size.maxHeight + 'px',
+  }
+})
 
 const appliedZoom = computed(() => {
   if (zoomMode.value === 'fit') {

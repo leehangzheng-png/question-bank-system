@@ -55,6 +55,7 @@ class PaperPdfExporter:
         include_answers: bool = False,
         watermark: bool = True,
         username: str = "",
+        image_scale: str = "medium",
     ) -> io.BytesIO:
         """导出试卷为 PDF。
 
@@ -75,8 +76,8 @@ class PaperPdfExporter:
                                 topMargin=PDF_PAPER.margin_top, bottomMargin=PDF_PAPER.margin_bottom,
                                 leftMargin=PDF_PAPER.margin_left, rightMargin=PDF_PAPER.margin_right)
         # 图片上限由版心比例决定（question/option 各一档），与 Word 导出共用同一套
-        question_box = image_box(PDF_PAPER, 'question')
-        option_box = image_box(PDF_PAPER, 'option')
+        question_box = image_box(PDF_PAPER, 'question', image_scale)
+        option_box = image_box(PDF_PAPER, 'option', image_scale)
 
         # 水印（传入已注册的中文字体，避免中文水印乱码）
         wm = WatermarkService(

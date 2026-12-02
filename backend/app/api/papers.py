@@ -203,12 +203,14 @@ async def export_paper(
                 include_answers=body.include_answers,
                 watermark=body.watermark,
                 username=current_user.username,
+                image_scale=body.image_scale,
             )
         else:
             from app.services.exporters.paper_word_exporter import PaperWordExporter
             exporter = PaperWordExporter()
             buf = await complete_thread(
                 exporter.export, paper, questions, include_answers=body.include_answers,
+                image_scale=body.image_scale,
             )
     except ExportRenderError as exc:
         error = PayloadTooLargeError if exc.code == 'formula_budget' else ValidationError
