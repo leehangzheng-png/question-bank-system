@@ -81,3 +81,120 @@ function Test-QBankProcessIdentity {
     param([Parameter(Mandatory = $true)]$Record)
     return $null -ne (Get-QBankVerifiedProcess -Record $Record)
 }
+
+# PowerShell 5.1 reads .ps1 files as ANSI unless they carry a BOM, so every
+# launcher script in this repository must stay ASCII-only. User-facing Chinese
+# text belongs in start.bat (chcp 65001) and in README/使用手册.
+
+function New-QBankSecretKey {
+    # 48 random bytes mapped onto an ASCII alphabet that needs no dotenv quoting.
+    $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789_-'
+    $bytes = New-Object byte[] 48
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+    $chars = New-Object System.Text.StringBuilder
+    foreach ($value in $bytes) {
+        [void]$chars.Append($alphabet[$value % $alphabet.Length])
+    }
+    return $chars.ToString()
+}
+
+function Assert-QBankAdminPassword {
+    param([Parameter(Mandatory = $true)][string]$Password)
+
+    if ($Password.Length -lt 16) {
+        throw 'Admin password must be at least 16 characters.'
+    }
+    if ([System.Text.Encoding]::UTF8.GetByteCount($Password) -gt 72) {
+        throw 'Admin password must not exceed 72 bytes.'
+    }
+    if ($Password -match '[^\x20-\x7E]') {
+        throw 'Admin password must be ASCII: backend/.env has to stay pure ASCII, otherwise the rate limiter decodes it with the OS code page and startup fails.'
+    }
+    $weak = @('password', 'password123456', 'admin123456', '1234567890123456', 'changeme12345678')
+    if ($weak -contains $Password.ToLowerInvariant()) {
+        throw 'Admin password is a well-known weak value; pick something else.'
+    }
+}
+
+function Set-QBankEnvValue {
+    param(
+        [Parameter(Mandatory = $true)][string]$Text,
+        [Parameter(Mandatory = $true)][string]$Key,
+        [Parameter(Mandatory = $true)][string]$Value
+    )
+
+    $pattern = '(?m)^[#\s]*' + [regex]::Escape($Key) + '=.*$'
+    $replacement = $Key + '=' + $Value
+    if ([regex]::IsMatch($Text, $pattern)) {
+        return [regex]::Replace($Text, $pattern, $replacement, 1)
+    }
+    return $Text.TrimEnd() + "`r`n" + $replacement + "`r`n"
+}
+
+function Initialize-QBankEnvFile {
+    <#
+    .SYNOPSIS
+    Create backend/.env on first run so that a fresh clone can start without manual editing.
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$BackendDir,
+        [string]$AdminPassword,
+        [switch]$NonInteractive
+    )
+
+    $envPath = Join-Path $BackendDir '.env'
+    $examplePath = Join-Path $BackendDir '.env.example'
+    if (Test-Path -LiteralPath $envPath -PathType Leaf) {
+        return [pscustomobject]@{ Created = $false; EnvPath = $envPath }
+    }
+    if (-not (Test-Path -LiteralPath $examplePath -PathType Leaf)) {
+        throw "Missing config template: $examplePath (backend/.env.example must exist)."
+    }
+
+    $password = $AdminPassword
+    if (-not $password -and $env:INITIAL_ADMIN_PASSWORD) {
+        $password = $env:INITIAL_ADMIN_PASSWORD
+    }
+    if ($password) {
+        Assert-QBankAdminPassword -Password $password
+    } else {
+        if ($NonInteractive) {
+            throw 'First start needs an admin password: pass -AdminPassword "at least 16 chars" or set INITIAL_ADMIN_PASSWORD first.'
+        }
+        Write-Host 'First start: choose an admin password for this question bank (not echoed, not written to logs).'
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+            $secure = Read-Host -AsSecureString 'Admin password (>=16 ASCII chars)'
+            $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+            try {
+                $candidate = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+            } finally {
+                [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+            }
+            if ([string]::IsNullOrEmpty($candidate)) {
+                Write-Warning 'Password must not be empty.'
+                continue
+            }
+            try {
+                Assert-QBankAdminPassword -Password $candidate
+                $password = $candidate
+                break
+            } catch {
+                Write-Warning $_.Exception.Message
+            }
+        }
+        if (-not $password) {
+            throw 'No admin password set: three attempts failed the requirements.'
+        }
+    }
+
+    $text = Get-Content -LiteralPath $examplePath -Raw -Encoding UTF8
+    $text = Set-QBankEnvValue -Text $text -Key 'SECRET_KEY' -Value (New-QBankSecretKey)
+    $text = Set-QBankEnvValue -Text $text -Key 'INITIAL_ADMIN_PASSWORD' -Value $password
+
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($envPath, $text, $utf8NoBom)
+    Write-Host 'Created backend/.env (SECRET_KEY generated, admin password written, neither is echoed).'
+    Write-Host 'After signing in, delete INITIAL_ADMIN_PASSWORD from backend/.env.'
+    return [pscustomobject]@{ Created = $true; EnvPath = $envPath }
+}

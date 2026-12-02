@@ -56,6 +56,21 @@ function Initialize-QBankEnvironment {
     }
 }
 
+function Get-QBankAdminUsername {
+    param([Parameter(Mandatory = $true)][string]$BackendDir)
+
+    $envPath = Join-Path $BackendDir '.env'
+    if (-not (Test-Path -LiteralPath $envPath -PathType Leaf)) {
+        return 'admin'
+    }
+    $match = Select-String -LiteralPath $envPath -Pattern '^INITIAL_ADMIN_USERNAME\s*=\s*(\S+)' -Encoding UTF8 |
+        Select-Object -First 1
+    if ($match) {
+        return $match.Matches[0].Groups[1].Value
+    }
+    return 'admin'
+}
+
 function Test-QBankBackendReady {
     param($Response)
 
@@ -84,7 +99,9 @@ function Start-QBank {
     param(
         [Parameter(Mandatory = $true)][string]$Root,
         [switch]$NoBrowser,
-        [ValidateRange(0, 120)][int]$TimeoutSeconds = 45
+        [ValidateRange(0, 120)][int]$TimeoutSeconds = 45,
+        [string]$AdminPassword,
+        [switch]$NonInteractive
     )
 
     $paths = Get-QBankPaths -Root $Root
@@ -93,6 +110,10 @@ function Start-QBank {
     }
     Assert-QBankPortFree -Port 8000
     Assert-QBankPortFree -Port 3000
+    # A fresh clone has no backend/.env; create it before any dependency work so the
+    # first failure a newcomer sees is about their own password, not a stack trace.
+    $null = Initialize-QBankEnvFile -BackendDir $paths.BackendDir -AdminPassword $AdminPassword -NonInteractive:$NonInteractive
+    $adminUser = Get-QBankAdminUsername -BackendDir $paths.BackendDir
     $tools = Initialize-QBankEnvironment -Paths $paths
 
     foreach ($directory in @(
@@ -187,6 +208,7 @@ function Start-QBank {
 
     Write-Host 'Backend ready at http://127.0.0.1:8000'
     Write-Host 'Frontend ready at http://127.0.0.1:3000'
+    Write-Host "Sign in at http://127.0.0.1:3000/ as user '$adminUser' (password: the one you just set)."
     Write-Host "State: $($paths.StateFile)"
     if (-not $NoBrowser) {
         try {
