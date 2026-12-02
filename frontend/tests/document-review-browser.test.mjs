@@ -7,6 +7,7 @@ import {chromium} from 'playwright'
 import {createServer} from 'vite'
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
 const ok=(r,d)=>r.fulfill({contentType:'application/json',body:JSON.stringify({code:0,msg:'ok',data:d})})
+const waitUntil=async(check,ms=15000)=>{const end=Date.now()+ms;while(!check()){if(Date.now()>end)throw new Error('condition not met before deadline');await new Promise(r=>setTimeout(r,25))}}
 
 for(const loseResponse of [false,true])test(`human document review persists edits and imports reviewed subset${loseResponse?' with lost confirmation response':''}`,async()=>{
  const plugins=process.env.REVIEW_BASELINE ? [{name:'review-baseline',enforce:'pre',load(id){if(id.replaceAll('\\','/').endsWith('/src/components/ImportDialog.vue'))return readFileSync(process.env.REVIEW_BASELINE,'utf8')}}] : []
@@ -73,6 +74,9 @@ for(const loseResponse of [false,true])test(`human document review persists edit
   assert.equal(deletes,0)
   await dialog.getByRole('button',{name:'选择已审核题目',exact:true}).click()
   await dialog.getByRole('button',{name:'确认导入（1 条）',exact:true}).click()
+  // 响应丢失时应用会用同一 request_id 重放一次；但"已导入"是审核列表里的既有标签，
+  // 恢复草稿后就会先渲染出来，不能拿它当"重放已经完成"的信号。先等确认请求到齐。
+  await waitUntil(()=>confirms.length===(loseResponse?2:1))
   await dialog.getByText('已导入',{exact:true}).waitFor()
   assert.equal(aiCalls,1);assert.equal(confirms.length,loseResponse?2:1);assert.equal(state.remaining,1)
   assert.equal(state.questions[1].answer,'')

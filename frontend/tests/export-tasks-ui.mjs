@@ -112,7 +112,9 @@ async function fixture() {
 async function pageFor(context, userIndex = 0, corruptStorage = false, origin = context.url) {
   const browserContext = await context.browser.newContext({ viewport: { width: 1440, height: 960 } })
   const page = await browserContext.newPage()
-  page.setDefaultTimeout(4000)
+  // 这套用例跑的是真实临时后端（21 个长场景共用一个 vite + 一个后端，导出 worker 在跑），
+  // 4s 在 CI 上偏紧：单跑必过、套件内会偶发超时。放宽到 10s，真出问题仍会失败，只是晚 6 秒。
+  page.setDefaultTimeout(10000)
   const login = context.users[userIndex]
   if (origin !== context.url) {
     // Keep a real insecure HTTP origin while bridging every request to the
@@ -345,11 +347,24 @@ test('export task UI uses the real temporary backend', async t => {
           else await route.continue()
         })
         await create(dialog, true)
+        // create() 在"丢响应"分支不等响应，所以必须先确认那次 POST 真的发出去了；
+        // 否则可能还没发请求就刷新，后面的"重放"自然无从发生（CI 上的偶发就是这么来的）。
+        await waitUntil(() => inputs.length === 1)
         await dialog.getByRole('button', { name: '重试创建', exact: true }).waitFor()
         await page.reload()
+        // 刷新后、打开对话框之前读存储：此刻应用还没恢复/重放；
+        // 待确认请求必须原样在库里且 request_id 不变（再晚一点它会被重放成功清掉）。
+        const stored = JSON.parse(await page.evaluate(id => localStorage.getItem('export-tasks:v1:' + id),
+          context.users[0].user.id))
+        assert.equal(stored.requests.length, 1, '刷新后待确认请求不能丢')
+        // 存活的必须是"这次真的发出去过"的那个请求（客户端可能已重放过，
+        // 所以不能假定它一定是 inputs[0]），并且 id 必须是同一个。
+        assert.ok(inputs.some(item => item.request_id === stored.requests[0].request_id),
+          '刷新后保留的 request_id 必须是此前真实发出过的')
         await page.getByRole('button', { name: '导出', exact: true }).click()
-        await waitUntil(() => inputs.length === 2)
-        assert.equal(inputs[0].request_id, inputs[1].request_id)
+        // 重开对话框后应用会用同一个 request_id 重放（幂等），不再建第二个任务。
+        await waitUntil(() => inputs.length === 2, 20000)
+        assert.equal(inputs[1].request_id, inputs[0].request_id, '重放必须复用同一个 request_id')
         await waitUntil(() => page.evaluate(id => JSON.parse(localStorage.getItem(`export-tasks:v1:${id}`)).requests.length === 0, context.users[0].user.id))
       } finally { await browserContext.close() }
     })
