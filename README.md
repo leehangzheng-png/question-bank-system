@@ -6,6 +6,29 @@
 
 > 当前定位是 **Windows / SQLite 本机优先**，也提供 Docker 与 MySQL 配置入口。首次启动必须显式设置管理员口令，项目不提供默认口令。
 
+## 快速开始（约 60 秒）
+
+装好 **Python 3.12** 与 **Node.js 20**（都在 PATH 里），然后：
+
+```powershell
+git clone https://github.com/leehangzheng-png/question-bank-system.git
+cd question-bank-system
+.\start.ps1          # 也可以直接双击 start.bat
+```
+
+首次运行脚本会：建 `backend/venv` 并安装后端依赖 → `npm ci` 安装前端依赖 → **自动生成 `backend/.env`** 并请你设置管理员口令 → 启动前后端 → 打开 <http://127.0.0.1:3000>。
+
+| 项 | 值 |
+|---|---|
+| 访问地址 | <http://127.0.0.1:3000>（后端 API 在 <http://127.0.0.1:8000>，接口文档 `/docs`） |
+| 用户名 | `admin`（可在 `backend/.env` 的 `INITIAL_ADMIN_USERNAME` 修改） |
+| 口令 | 首次启动时你设置的那个（≥16 个 ASCII 字符；不回显、不写日志） |
+| 停止 | `.\stop.ps1` —— 只停止本项目记录的两个进程 |
+
+> 登录成功后请把 `backend/.env` 里的 `INITIAL_ADMIN_PASSWORD` 这一行删掉；改口令可运行 `backend/tools/reset_admin_password.py`。
+
+不想用脚本：见[本地启动（Windows）](#本地启动windows)手动两步，或[用 Docker](#docker)一条命令。
+
 ## 功能
 
 - 题库：五种题型、题目图片、公式、答案状态、批量编辑与删除
@@ -27,10 +50,11 @@
 
 ## 环境要求
 
-- Python 3.12
-- Node.js 20（仅前端开发和构建）
+- Python 3.12（必须）
+- Node.js 20（本机启动需要：一键脚本会 `npm ci` 并跑 Vite；只用 Docker 时不需要）
 - Windows 10/11 或 Linux
 - 可选：Docker 24+ 与 Docker Compose
+- 首次启动必须设置管理员口令（≥16 个 ASCII 字符），项目不提供默认口令
 
 ## 本地启动（Windows）
 
@@ -70,7 +94,17 @@ npm run dev
 
 ### 一键启动
 
-项目提供 start.ps1 / stop.ps1（Windows）和 start.sh（Linux）。脚本只管理本项目的两个进程，状态写入 .run/，不会写入仓库。
+```powershell
+.\start.ps1                        # 启动，结束时按回车关闭窗口
+.\start.ps1 -NoBrowser             # 不自动开浏览器
+.\start.ps1 -AdminPassword "……"     # 首次启动直接给口令（脚本/CI 用，不交互）
+.\stop.ps1                         # 只停止本项目记录的两个进程
+start.bat                          # 等价于双击（带中文提示）
+```
+
+脚本做的事（`startup-launch.ps1`）：没有 `backend/venv` 就 `python -m venv` + `pip install -r requirements.txt`；没有 `frontend/node_modules` 就 `npm ci`；**首次运行自动从 `backend/.env.example` 生成 `backend/.env`**（随机 `SECRET_KEY` + 你设置的管理员口令，文件保持纯 ASCII）；启动 `uvicorn:8000` 与 `vite:3000`，轮询 `/api/health` 直到 `ready` 才报告成功；进程状态写入 `.run/services.json`，`.run/` 与 `backend/.env` 都不进仓库。
+
+> 两个 `.env` 位置别混：**本机脚本用 `backend/.env`**；**Docker 用仓库根目录的 `.env`**（compose 读取）。
 
 ## Docker
 
@@ -157,6 +191,17 @@ PyMuPDF 采用 AGPL-3.0 或商业双授权；ultralytics（数学 OCR 可选依�
 - 首次部署后轮换管理员口令，并从 .env 移除 INITIAL_ADMIN_PASSWORD。
 - 生产环境请设置 APP_ENV=production、DEBUG=false、固定 SECRET_KEY，并通过反向代理限制访问来源。
 - 发现安全问题请阅读 SECURITY.md。
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [使用手册.md](使用手册.md) | 面向使用者的完整操作说明（题库、导入、组卷、练习、分享、备份） |
+| [使用说明.md](使用说明.md) | 更短的上手说明 |
+| [RELEASING.md](RELEASING.md) | 发布流程、依赖刷新与已知长期项 |
+| [SECURITY.md](SECURITY.md) | 安全策略、已评估的依赖告警与 CodeQL 判据 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 贡献方式与 PR 检查项 |
+| [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) | 第三方许可证与 AGPL 注意事项 |
 
 ## License
 
