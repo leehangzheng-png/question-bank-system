@@ -11,19 +11,130 @@ _HEADINGS = re.compile(
 )
 _ANSWERS = {'答案', '正确答案', 'answer'}
 _GENERIC_EXPLANATION = {'解析', '答案解析', '答案与解析', '参考答案及解析', 'explanation'}
-_LITERALS = re.compile(r'“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"|`[^`]*`|\$\$[\s\S]*?\$\$|\$[^$\n]*\$')
+# A repeated opening quote inside one literal can only be pointing at a later
+# question's closing quote. The condition is spelled without nesting an
+# optional group inside the alternation.
+_NESTED_QUESTION = re.compile(r'\n\s*【\s*(?:题目|例题|例|变式)\s*\d+')
+_QUOTE_CLOSERS = {'“': '”', '‘': '’', '「': '」', '『': '』'}
+# Only these characters can start a literal, so the scan can skip ahead in C
+# instead of walking every character in Python.
+_LITERAL_OPENERS = re.compile(r'[“”‘’「」『』"' + '`' + r'$]')
 
 
-def _literal_spans(text):
-    matches = list(_LITERALS.finditer(text))
+@dataclass(frozen=True)
+class LiteralSpan:
+    """A quoted or math literal located in the source text."""
+
+    start_index: int
+    end_index: int
+    text: str
+
+    def start(self) -> int:
+        return self.start_index
+
+    def end(self) -> int:
+        return self.end_index
+
+
+class _ForwardSearch:
+    """Memoised forward text search for a scan that only moves rightwards.
+
+    Literal scanning only ever asks "where is the next occurrence at or after
+    this position". Remembering the last answer keeps the pass linear: a
+    document full of unpaired openers cannot make the scan rescan its tail once
+    per opener, which is what the former single alternation did.
+    """
+
+    __slots__ = ('_text', '_memo')
+
+    def __init__(self, text: str):
+        self._text = text
+        self._memo: dict[str, tuple[int, int | None]] = {}
+
+    def at_or_after(self, needle: str, start: int) -> int | None:
+        cached = self._memo.get(needle)
+        if cached is not None:
+            searched_from, found = cached
+            if found is not None:
+                if found >= start:
+                    return found
+            elif searched_from <= start:
+                return None
+        found = self._text.find(needle, start)
+        position = None if found < 0 else found
+        self._memo[needle] = (start, position)
+        return position
+
+
+def _same_line(search: _ForwardSearch, needle: str, start: int) -> int | None:
+    """Return the next occurrence of needle only if no newline comes first."""
+    end = search.at_or_after(needle, start)
+    if end is None:
+        return None
+    newline = search.at_or_after('\n', start)
+    if newline is not None and newline < end:
+        return None
+    return end
+
+
+def _scan_literals(text: str) -> list[LiteralSpan]:
+    """Locate literals left to right without regex backtracking.
+
+    Per position the grammar is: a curly-quote pair, a straight-quote pair that
+    stays on one line, a backtick pair that may span lines, a display-math pair
+    that closes on the nearest later double dollar, else inline math on one
+    line. An opener with no closer is skipped, exactly like a failed
+    alternation branch.
+
+    Only a delimiter character can start a literal, so candidates come from one
+    regex pass and the scan never walks ordinary text in Python. Closers come
+    from memoised forward searches, which keeps the whole pass linear. Positions
+    that fall inside an already matched literal are skipped.
+
+    Cost of the guarantee, measured on this repo's library (6.45M characters in
+    23k fields): 0.27s versus 0.04s for the former alternation, i.e. about 4ms
+    per 100KB source document. The alternation needed 2.7s for 100k unpaired
+    openers and grows quadratically; this scan needs 0.02s and grows linearly.
+    """
+    spans: list[LiteralSpan] = []
+    search = _ForwardSearch(text)
+    consumed = 0
+    for opener in _LITERAL_OPENERS.finditer(text):
+        index = opener.start()
+        if index < consumed:
+            continue
+        char = text[index]
+        end: int | None = None
+        if char in _QUOTE_CLOSERS:
+            end = search.at_or_after(_QUOTE_CLOSERS[char], index + 1)
+        elif char == '"':
+            end = _same_line(search, char, index + 1)
+        elif char == '`':
+            end = search.at_or_after(char, index + 1)
+        elif char == '$':
+            if text.startswith('$$', index):
+                paired = search.at_or_after('$$', index + 2)
+                if paired is not None:
+                    end = paired + 1
+            if end is None:
+                end = _same_line(search, char, index + 1)
+        if end is None:
+            continue
+        spans.append(LiteralSpan(index, end + 1, text[index:end + 1]))
+        consumed = end + 1
+    return spans
+
+
+def _literal_spans(text: str) -> list[LiteralSpan]:
+    matches = _scan_literals(text)
     for match in matches:
-        value = match[0]
+        value = match.text
         # A mismatched/repeated opening quote must not pair with a later
         # question's closing quote and hide all intervening explicit labels.
         # Balanced multiline quotations remain literal; do not repair source
         # punctuation or guess where an ambiguous quotation should end.
         if (value[0] in '“‘「『' and '\n' in value and value.count(value[0]) > 1
-                and re.search(r'\n\s*【\s*(?:题目|例(?:题)?|变式)\s*\d+', value)):
+                and _NESTED_QUESTION.search(value)):
             raise BadRequestError('源文档存在跨题未配对引号；请修正原件引号后重新导入')
     return matches
 
