@@ -10,7 +10,9 @@
     <template v-else>
       <span class="pb-no">{{ block.no }}．</span><InlineQuestionText :text="block.content || ''" :images="block.images || []" />
       <div v-if="block.options && block.options.length" class="pb-opts">
-        <span v-for="(opt, i) in block.options" :key="i" class="pb-opt">{{ optionLabel(i) }} {{ stripOptionLabel(opt) }}</span>
+        <span v-for="(opt, i) in block.options" :key="i" class="pb-opt">
+          {{ optionLabel(i) }} <MathText :text="stripOptionLabel(opt)" />
+        </span>
       </div>
       <div v-else-if="block.type === 3" class="pb-opts pb-judge">（　　）</div>
       <!-- 答题空间与 PDF 导出同口径：选择题/判断题 8mm，填空/解答题 15mm，末尾统一一条 60% 分隔线 -->
@@ -25,6 +27,7 @@
 
 <script setup lang="ts">
 import InlineQuestionText from '@/components/InlineQuestionText.vue'
+import MathText from '@/components/MathText.vue'
 import { stripOptionLabel } from '@/utils/optionText'
 
 export interface PaperBlock {

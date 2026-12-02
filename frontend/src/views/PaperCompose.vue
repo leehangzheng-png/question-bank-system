@@ -313,9 +313,20 @@ const blocks = computed<PaperBlock[]>(() => {
 })
 
 const pages = ref<{ start: number; end: number }[]>([{ start: 0, end: 0 }])
+// 连续增删题目会并发触发分页；用代次号保证只有最后一次测量生效，
+// 否则旧的一次可能后完成，把 pages 写成对不上当前 blocks 的范围（表现为空页/空白）。
+let paginateToken = 0
+let paginateTimer: ReturnType<typeof setTimeout> | null = null
+
+function schedulePaginate() {
+  if (paginateTimer) clearTimeout(paginateTimer)
+  paginateTimer = setTimeout(() => { void paginate() }, 60)
+}
 
 async function paginate() {
+  const token = ++paginateToken
   await nextTick()
+  if (token !== paginateToken) return
   const host = measureHost.value
   const usable = SHEET_HEIGHT - PAD_Y * 2 - FOOTER
   // 块高连同上下 margin 一起算：预览的块用 padding 排间距，但外层若有 margin
@@ -341,7 +352,13 @@ async function paginate() {
     ranges.push({ start, end })
     start = end
   }
-  pages.value = ranges.length ? ranges : [{ start: 0, end: 0 }]
+  if (token !== paginateToken) return
+  const total = blocks.value.length
+  // 去掉空页，并把范围夹在当前块数内：删题之后旧范围可能指向空切片
+  const cleaned = ranges
+    .map(range => ({ start: Math.min(range.start, total), end: Math.min(range.end, total) }))
+    .filter(range => range.end > range.start)
+  pages.value = cleaned.length ? cleaned : [{ start: 0, end: 0 }]
 }
 
 // 图片大小档位：与导出共用同一份设置（localStorage），预览立刻跟着变
@@ -367,7 +384,7 @@ const appliedZoom = computed(() => {
 })
 
 watch(chapterId, () => { void searchQuestions() })
-watch(blocks, () => { void paginate() }, { deep: true })
+watch(blocks, () => { schedulePaginate() }, { deep: true })
 watch(zoomMode, () => { void paginate() })
 
 /* ---------- 加载 ---------- */
@@ -660,8 +677,16 @@ async function prefillFromFavoriteFolder() {
   void router.replace({ path: route.path })
 }
 
+// 图片/公式是异步解码的：测高时它们可能还是 0 高，量完才撑开。
+// 用 ResizeObserver 盯住测量容器，内容真正变化后再分一次页。
+let measureObserver: ResizeObserver | null = null
+
 onMounted(async () => {
   bindCanvasObserver()
+  if (measureHost.value && typeof ResizeObserver !== 'undefined') {
+    measureObserver = new ResizeObserver(() => { schedulePaginate() })
+    measureObserver.observe(measureHost.value)
+  }
   await init()
   await prefillFromFavoriteFolder()
 })
@@ -669,6 +694,9 @@ onBeforeUnmount(() => {
   generation += 1
   searchGeneration += 1
   observer?.disconnect()
+  measureObserver?.disconnect()
+  measureObserver = null
+  if (paginateTimer) { clearTimeout(paginateTimer); paginateTimer = null }
 })
 
 function typeName(type: number) { return typeNames[type] ?? '未知' }

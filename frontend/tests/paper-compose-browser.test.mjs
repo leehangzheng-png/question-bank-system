@@ -23,7 +23,7 @@ const paper = id => ({
   id, title: '分组测试卷', description: '', version: 4, question_count: 2, total_score: 8,
   time_limit_minutes: 60, created_at: '2026-01-01', updated_at: '2026-01-01',
   questions: [
-    { qid: 1, id: 1, score: 3, content: '第一道选择题', type: 1, options: ['A. 1', 'B. 2'], images: [] },
+    { qid: 1, id: 1, score: 3, content: '第一道选择题', type: 1, options: ['$\\pm 1$', 'B. 2'], images: [] },
     { qid: 3, id: 3, score: 5, content: '第一道判断题', type: 3, options: null, images: [] },
   ],
 })
@@ -203,6 +203,36 @@ test('paper compose workbench', async t => {
         const padding = await box.evaluate(el => getComputedStyle(el.querySelector('.pb-answer-short, .pb-answer-tall')).paddingBottom)
         assert.match(padding, /^(26|53)px$/, '答题空间应为 26px（8mm）或 53px（15mm），实际 ' + padding)
         assert.equal(await box.locator('.pb-rule').count(), 1, '每题后面要有分隔线')
+      }
+    })
+
+    await scenario('预览里的选项公式也交给 KaTeX，不露出原文', async ({page, enter}) => {
+      await enter()
+      const option = page.locator('.sheet .pb-opt').first()
+      await option.waitFor()
+      // KaTeX 把可见字形放在 .katex-html（aria-hidden），MathML 与 annotation 里是源码
+      const visible = await option.evaluate(el => el.querySelector('.katex-html')?.textContent ?? '')
+      assert.match(visible, /±/, '选项应渲染成 ±1，实际 ' + JSON.stringify(visible))
+      assert.doesNotMatch(visible, /\$/, '可见文本里不能残留 $ 定界符：' + JSON.stringify(visible))
+      assert.doesNotMatch(visible, /pm/, '可见文本里不能残留 \\pm 原文：' + JSON.stringify(visible))
+    })
+
+    await scenario('删题再加题后预览不留空页', async ({page, enter}) => {
+      await enter()
+      await page.waitForFunction(() => document.querySelectorAll('.sheet .pb-question').length === 2)
+      await page.locator('.qcard').filter({hasText: '第一道判断题'}).getByTestId('unpick').click()
+      await page.waitForFunction(() => document.querySelectorAll('.sheet .pb-question').length === 1)
+      await page.locator('.qcard').filter({hasText: '第二道解答题'}).getByTestId('pick').click()
+      await page.waitForFunction(() => document.querySelectorAll('.sheet .pb-question').length === 2)
+      const sheets = page.locator('.sheet')
+      const count = await sheets.count()
+      await page.waitForFunction(
+        n => new RegExp('共\\s*' + n + '\\s*页').test(document.querySelector('.preview-bar')?.innerText || ''),
+        count,
+      )
+      for (let i = 0; i < count; i += 1) {
+        const filled = await sheets.nth(i).locator('.pb-question, .pb-section, .pb-title').count()
+        assert.ok(filled > 0, '第 ' + (i + 1) + ' 页是空页')
       }
     })
 
