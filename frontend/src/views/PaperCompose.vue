@@ -180,7 +180,7 @@
       </aside>
     </div>
     <!-- 隐藏测量容器：宽度与内边距必须与 .sheet 完全一致 -->
-    <div class="measure-host" ref="measureHost">
+    <div class="measure-host" ref="measureHost" :style="imageVarStyle">
       <PaperBlockView v-for="b in blocks" :key="'m-' + b.key" :block="b" />
     </div>
 
@@ -366,14 +366,16 @@ const imageScale = ref<PaperImageScale>(readImageScale())
 function onImageScaleChange(value: PaperImageScale) {
   writeImageScale(value)
 }
-const sheetStyle = computed(() => {
+// 图片上限必须先落到「隐藏测量容器」上，再谈分页：
+// 少了这两个变量，测量容器里的图按 240px 兜底撑高，块高被高估，页尾就留出空白。
+const imageVarStyle = computed(() => {
   const size = SCALE_PREVIEW[imageScale.value]
   return {
-    zoom: appliedZoom.value,
     '--inline-image-max-width': size.maxWidth + 'px',
     '--inline-image-max-height': size.maxHeight + 'px',
   }
 })
+const sheetStyle = computed(() => ({ zoom: appliedZoom.value, ...imageVarStyle.value }))
 
 const appliedZoom = computed(() => {
   if (zoomMode.value === 'fit') {
