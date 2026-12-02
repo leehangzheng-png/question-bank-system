@@ -10,6 +10,7 @@ from app.services.asset_paths import existing_image_path
 from app.services.exporters.render_error import ExportRenderError
 from app.services.question_image_fields import question_image_texts
 from .math_segments import render_segments
+from .paper_geometry import fit_image_size
 from .math_layout import MathRenderer
 
 MARKER=re.compile(r'\{\{img:(\d+)\}\}')
@@ -70,7 +71,7 @@ def rich_parts(text, images, *, strict=False):
             yield kind, value
 
 
-def word_field(doc,text,images,root,*,strict=False,style=None,renderer=None):
+def word_field(doc,text,images,root,*,max_width=360,max_height=252,strict=False,style=None,renderer=None):
     from docx.shared import Pt
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
@@ -97,9 +98,9 @@ def word_field(doc,text,images,root,*,strict=False,style=None,renderer=None):
         try:
             if path is None:raise ValueError('image unavailable')
             width,height=image_points(path)
-            factor=min(360/width,252/height,1)
+            draw_width,draw_height=fit_image_size(width,height,max_width,max_height)
             run=paragraph.add_run();run.add_break()
-            run.add_picture(str(path),width=Pt(width*factor),height=Pt(height*factor))
+            run.add_picture(str(path),width=Pt(draw_width),height=Pt(draw_height))
             run.add_break()
         except Exception as exc:
             if strict:raise ExportRenderError('image_rendering') from exc
@@ -107,7 +108,7 @@ def word_field(doc,text,images,root,*,strict=False,style=None,renderer=None):
     return paragraph
 
 
-def pdf_field(text,images,root,style,*,max_width=430,strict=False,renderer=None):
+def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False,renderer=None):
     from reportlab.platypus import Image,Paragraph,Spacer,KeepTogether
     flow=[]
     current = []
@@ -138,8 +139,9 @@ def pdf_field(text,images,root,style,*,max_width=430,strict=False,renderer=None)
         path=existing_image_path(Path(root),value)
         try:
             if path is None:raise ValueError('image unavailable')
-            width,height=image_points(path);factor=min(max_width/width,220/height,1)
-            image=Image(str(path),width=width*factor,height=height*factor,hAlign='LEFT')
+            width,height=image_points(path)
+            draw_width,draw_height=fit_image_size(width,height,max_width,max_height)
+            image=Image(str(path),width=draw_width,height=draw_height,hAlign='LEFT')
             # Keep a short option label on the same page as its picture.
             if flow and isinstance(flow[-1],Paragraph) and len(flow[-1].getPlainText())<100:
                 flow[-1]=KeepTogether([flow[-1],image])

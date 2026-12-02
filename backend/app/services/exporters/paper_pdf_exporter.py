@@ -21,6 +21,7 @@ from app.config import settings
 from app.services.watermark_service import WatermarkService
 from app.services.exporters.math_layout import MathRenderer
 from app.services.exporters.field_images import pdf_field, has_markers, labelled_option
+from app.services.exporters.paper_geometry import PDF_PAPER, image_box
 from app.services.exporters.paper_sections import group_questions, section_heading
 
 TYPE_NAMES = {1: "单选题", 2: "多选题", 3: "判断题", 4: "填空题", 5: "简答题"}
@@ -70,8 +71,12 @@ class PaperPdfExporter:
         self._register_fonts()
         renderer = MathRenderer()
         buf = io.BytesIO()
-        doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=20*mm, bottomMargin=20*mm,
-                                leftMargin=15*mm, rightMargin=15*mm)
+        doc = SimpleDocTemplate(buf, pagesize=A4,
+                                topMargin=PDF_PAPER.margin_top, bottomMargin=PDF_PAPER.margin_bottom,
+                                leftMargin=PDF_PAPER.margin_left, rightMargin=PDF_PAPER.margin_right)
+        # 图片上限由版心比例决定（question/option 各一档），与 Word 导出共用同一套
+        question_box = image_box(PDF_PAPER, 'question')
+        option_box = image_box(PDF_PAPER, 'option')
 
         # 水印（传入已注册的中文字体，避免中文水印乱码）
         wm = WatermarkService(
@@ -121,12 +126,15 @@ class PaperPdfExporter:
             story.append(header_gap)
 
             images=q.get('images') or []
-            story.extend(pdf_field(q.get('content',''),images,settings.UPLOAD_DIR,cn['content'],renderer=renderer))
+            story.extend(pdf_field(q.get('content',''),images,settings.UPLOAD_DIR,cn['content'],
+                                   max_width=question_box[0],max_height=question_box[1],renderer=renderer))
             if not has_markers(q):
                 for index in range(len(images)):
-                    story.extend(pdf_field('{{img:'+str(index)+'}}',images,settings.UPLOAD_DIR,cn['content'],renderer=renderer))
+                    story.extend(pdf_field('{{img:'+str(index)+'}}',images,settings.UPLOAD_DIR,cn['content'],
+                                           max_width=question_box[0],max_height=question_box[1],renderer=renderer))
             for index,option in enumerate(q.get('options') or []):
-                story.extend(pdf_field(labelled_option(option,index),images,settings.UPLOAD_DIR,cn['options'],renderer=renderer))
+                story.extend(pdf_field(labelled_option(option,index),images,settings.UPLOAD_DIR,cn['options'],
+                                       max_width=option_box[0],max_height=option_box[1],renderer=renderer))
 
             # 答题空间
             story.append(Spacer(1, 15*mm))
@@ -140,9 +148,11 @@ class PaperPdfExporter:
             for i, q in enumerate(questions):
                 answer = str(q.get("answer", ""))
                 score = q.get("score", 5)
-                story.extend(pdf_field(f"{i+1}. {answer}　　({score}分)",q.get('images') or [],settings.UPLOAD_DIR,cn['content'],renderer=renderer))
+                story.extend(pdf_field(f"{i+1}. {answer}　　({score}分)",q.get('images') or [],settings.UPLOAD_DIR,cn['content'],
+                                       max_width=question_box[0],max_height=question_box[1],renderer=renderer))
                 if q.get("explanation"):
-                    story.extend(pdf_field('解析：'+q['explanation'],q.get('images') or [],settings.UPLOAD_DIR,cn['small'],renderer=renderer))
+                    story.extend(pdf_field('解析：'+q['explanation'],q.get('images') or [],settings.UPLOAD_DIR,cn['small'],
+                                           max_width=question_box[0],max_height=question_box[1],renderer=renderer))
                     story.append(Spacer(1, 2*mm))
 
         doc.build(story, onFirstPage=on_page, onLaterPages=on_page)

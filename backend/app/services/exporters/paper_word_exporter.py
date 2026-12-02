@@ -12,6 +12,7 @@ from docx.oxml.ns import qn
 from app.config import settings
 from app.services.exporters.math_layout import MathRenderer
 from app.services.exporters.field_images import word_field, has_markers, labelled_option
+from app.services.exporters.paper_geometry import WORD_PAPER, image_box
 from app.services.exporters.paper_sections import group_questions, section_heading
 
 TYPE_NAMES = {1: "单选题", 2: "多选题", 3: "判断题", 4: "填空题", 5: "简答题"}
@@ -45,6 +46,9 @@ class PaperWordExporter:
         section.bottom_margin = Cm(2.0)
         section.left_margin = Cm(2.5)
         section.right_margin = Cm(2.5)
+        # 图片上限与 PDF 共用同一套“版心比例”，只是版心宽度按 Word 的 25mm 页边距算
+        question_box = image_box(WORD_PAPER, 'question')
+        option_box = image_box(WORD_PAPER, 'option')
 
         # 设置默认字体
         style = doc.styles["Normal"]
@@ -100,12 +104,15 @@ class PaperWordExporter:
             header_run.font.size = Pt(11)
 
             images=q.get('images') or []
-            word_field(doc,q.get('content',''),images,settings.UPLOAD_DIR,renderer=renderer)
+            word_field(doc,q.get('content',''),images,settings.UPLOAD_DIR,
+                       max_width=question_box[0],max_height=question_box[1],renderer=renderer)
             if not has_markers(q):
                 for index in range(len(images)):
-                    word_field(doc,'{{img:'+str(index)+'}}',images,settings.UPLOAD_DIR,renderer=renderer)
+                    word_field(doc,'{{img:'+str(index)+'}}',images,settings.UPLOAD_DIR,
+                           max_width=question_box[0],max_height=question_box[1],renderer=renderer)
             for index,option in enumerate(q.get('options') or []):
-                word_field(doc,labelled_option(option,index),images,settings.UPLOAD_DIR,renderer=renderer)
+                word_field(doc,labelled_option(option,index),images,settings.UPLOAD_DIR,
+                           max_width=option_box[0],max_height=option_box[1],renderer=renderer)
 
             # 答题区
             spacer = doc.add_paragraph("")
@@ -126,12 +133,14 @@ class PaperWordExporter:
 
             doc.add_paragraph("")
             for i, q in enumerate(questions):
-                ans_para = word_field(doc,f"{i+1}. {q.get('answer', '')}",q.get('images') or [],settings.UPLOAD_DIR,renderer=renderer)
+                ans_para = word_field(doc,f"{i+1}. {q.get('answer', '')}",q.get('images') or [],settings.UPLOAD_DIR,
+                                      max_width=question_box[0],max_height=question_box[1],renderer=renderer)
                 for ans_run in ans_para.runs:
                     ans_run.font.size = Pt(11)
 
                 if q.get("explanation"):
-                    word_field(doc,'解析：'+q['explanation'],q.get('images') or [],settings.UPLOAD_DIR,renderer=renderer)
+                    word_field(doc,'解析：'+q['explanation'],q.get('images') or [],settings.UPLOAD_DIR,
+                               max_width=question_box[0],max_height=question_box[1],renderer=renderer)
 
         buf = io.BytesIO()
         doc.save(buf)
