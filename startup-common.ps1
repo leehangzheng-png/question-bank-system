@@ -162,7 +162,13 @@ function Initialize-QBankEnvFile {
         if ($NonInteractive) {
             throw 'First start needs an admin password: pass -AdminPassword "at least 16 chars" or set INITIAL_ADMIN_PASSWORD first.'
         }
-        Write-Host 'First start: choose an admin password for this question bank (not echoed, not written to logs).'
+        Write-Host ''
+        Write-Host '============================================================'
+        Write-Host '  FIRST START - SET THE ADMIN PASSWORD'
+        Write-Host '  Type it once below. It is hashed into the database and is'
+        Write-Host '  never echoed back; you will use it to sign in as "admin".'
+        Write-Host '============================================================'
+        Write-Host ''
         for ($attempt = 1; $attempt -le 3; $attempt++) {
             $secure = Read-Host -AsSecureString 'Admin password (>=16 ASCII chars)'
             $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
