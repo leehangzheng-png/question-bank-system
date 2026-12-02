@@ -19,6 +19,7 @@ Include:
 
 - Dependabot alerts are enabled; reviewed and accepted advisories are listed above.
 - Secret scanning and push protection are enabled on this repository. If a push is blocked, please remove the credential instead of bypassing the protection; report the exposure privately if it was ever committed.
+- **Push protection verified 2026-12-02.** Pushing a commit that contained a *revoked* fine-grained personal access token was rejected with `remote: error: GH013 … Push cannot contain secrets`; GitHub located it as *GitHub Personal Access Token* at `pp-probe.txt:1` and the commit never reached the remote. Re-verify by pushing a revoked token to a throwaway branch: expect `GH013` and `! [remote rejected]`, then delete the branch. Notes for whoever repeats this: (a) the token must be a **real, then revoked** token — synthetic strings of the right shape are not detected at all (six shapes were tried, none raised an alert); (b) never open the `unblock-secret` URL the rejection prints — that is the bypass.
 - `.github/workflows/ci.yml` contains two obviously fake credentials (`ci-only-…`). They are only passed to an ephemeral container during the smoke test and are not production credentials. If push protection flags them on a workflow edit, allow that exact string for this repository.
 
 ## Deployment baseline
