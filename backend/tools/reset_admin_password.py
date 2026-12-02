@@ -9,7 +9,15 @@ from __future__ import annotations
 
 import asyncio
 import getpass
+from pathlib import Path
 import sys
+
+# Running this file as a script puts tools/ on sys.path, not the backend root,
+# so "from app..." would fail with ModuleNotFoundError. Anchor the backend root
+# the same way tools/migrate.py does.
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from sqlalchemy import select
 
