@@ -699,6 +699,8 @@ function plain(text: string) { return (text || '').replace(/\{\{img:(\d+)\}\}/g,
 .preview-body { padding: 10px; background: var(--color-bg-hover); display: flex; justify-content: center; }
 .paperwrap { padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
 .sheet { width: 794px; height: 1123px; background: #fff; padding: 56px 62px; position: relative;
+  /* 图片上限与 PDF/Word 导出同口径：版心（670×1011px）的 80% 宽、20% 高 */
+  --inline-image-max-width: 536px; --inline-image-max-height: 202px;
   box-shadow: 0 6px 20px rgba(15, 23, 42, .12); overflow: hidden; flex: 0 0 auto; }
 .sheet .pfoot { position: absolute; bottom: 14px; left: 0; right: 0; text-align: center;
   font-size: 11px; color: #666; }

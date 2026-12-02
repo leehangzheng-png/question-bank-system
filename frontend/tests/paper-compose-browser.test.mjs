@@ -146,6 +146,22 @@ test('paper compose workbench', async t => {
       assert.equal(await page.locator('.rail .item').count(), 3)
       assert.equal(await page.locator('.rail .item.sel').count(), 1)
     })
+    await scenario('A4 预览里的图片也按版心比例收口（80% 宽 / 20% 高）', async ({page, enter}) => {
+      await enter()
+      await page.locator('.qcard').filter({hasText: '第二道解答题'}).getByTestId('pick').click()
+      const image = page.locator('.sheet .inline-field-image img').first()
+      await image.waitFor()
+      // 纸面 794×1123、内边距 56/62 -> 版心 670×1011；图片上限与 PDF/Word 导出同口径
+      const limits = await image.evaluate(el => {
+        const style = getComputedStyle(el)
+        return { height: style.maxHeight, width: style.maxWidth }
+      })
+      assert.equal(limits.height, '202px', '图片高度上限应为版心高的 20%')
+      assert.equal(limits.width, '536px', '图片宽度上限应为版心宽的 80%')
+      const box = await image.boundingBox()
+      assert.ok(box.height <= 202.5, '预览图片高度不得越界，实际 ' + box.height)
+    })
+
     await scenario('选择/取消按钮贴在题目卡片的右下角', async ({page, enter}) => {
       await enter()
       // 按钮跟着视线走：判断题面内容有多长，动作都在右下角同一处

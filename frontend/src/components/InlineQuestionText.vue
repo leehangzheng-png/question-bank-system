@@ -89,8 +89,8 @@ watch(isLazy, sync)
 
 <style scoped>
 .inline-question-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.inline-field-image { display: inline-block; max-width: 100%; max-height: 240px; vertical-align: middle; margin: 6px; }
-.inline-field-image :deep(img) { max-width: 100%; max-height: 240px; width: auto; height: auto; }
+.inline-field-image { display: inline-block; max-width: var(--inline-image-max-width, 100%); max-height: var(--inline-image-max-height, 240px); vertical-align: middle; margin: 6px; }
+.inline-field-image :deep(img) { max-width: var(--inline-image-max-width, 100%); max-height: var(--inline-image-max-height, 240px); width: auto; height: auto; }
 /* 列表卡片里图片只是「看得见是什么图」，点开预览才是大图 */
 .inline-question-text.compact .inline-field-image,
 .inline-question-text.compact .inline-field-image :deep(img) { max-height: 180px; }
