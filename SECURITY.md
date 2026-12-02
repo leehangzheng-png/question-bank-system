@@ -53,3 +53,29 @@ npm audit --omit=dev && npm audit                      # frontend: production, t
 If any assumption above stops holding — a future change starts accepting asymmetric keys,
 loads a model from a remote hub, or ships the development tooling — the matching alerts must
 be re-opened and fixed instead of dismissed again.
+
+## Code scanning: reviewed
+
+CodeQL default setup scans Python, JavaScript/TypeScript and Actions on every push and pull
+request. Its findings are **reported but not a required check**: requiring them while the
+backlog is non-empty would block every pull request. Re-check before a release:
+
+```bash
+gh api "repos/{owner}/{repo}/code-scanning/alerts?state=open" --paginate
+```
+
+| Alert | Rule | Location | Why it is not exploitable here | Re-open if |
+|---|---|---|---|---|
+| #1 | `py/polynomial-redos` | `services/answer_format.py` — `^([A-Ha-h])\s*[.、)）]\s*(.*)$` | Anchored, no nested quantifier, and applied to a single answer token after the answer has already been split | answer normalisation starts running on whole documents |
+| #2 | `py/polynomial-redos` | `services/question_blocks.py` — `不是.*题` | The caller passes one line and `.` does not cross a newline, so the scan is bounded by the line | the signal check starts running on multi-line text |
+| #5 | `py/polynomial-redos` | `services/smart_parse_service.py` — `(\d+)°` rewrite | One linear substitution over a single text field | the rewrite starts parsing nested or user-supplied brackets first |
+| #6 #7 | `py/path-injection` | `services/asset_paths.py` — symlink check and `resolve()` around the root check | `validate_asset_path` rejects NUL, backslashes, absolute paths, drive letters, `..`, non-canonical forms and anything outside `q/` before a filesystem call; the code then checks every path component for symlinks and requires the resolved path to be `is_relative_to(upload_root)`. The residual risk is a TOCTOU window, which needs a second local user able to write into `backend/uploads/` | uploads become writable by other local users, or the service is exposed beyond `127.0.0.1` |
+| #8 | `py/path-injection` | `api/imports.py` — `Path(body.corpus_root)` | Admin-only endpoint (`get_admin_user`); reading a server directory the administrator names is what the batch importer is for | the endpoint becomes reachable without administrator rights |
+| #9 | `py/weak-sensitive-data-hashing` | `services/embedding_service.py` — sha256 over the embedding API key | The digest is a cache namespace, not stored credential material: the key itself is never persisted, the digest only separates entries in the local embedding cache (`<database>.embeddings.sqlite3`, a separate file that no backup package includes), and a high-entropy API key is not brute-forceable | the digest is written into a backup, an export or a repository, or a user-chosen password is hashed this way |
+
+Alerts #3 and #4 (`py/polynomial-redos` in `services/solution_sections.py`) were **fixed**
+rather than dismissed: the literal scan no longer rescans the tail for every unpaired opener,
+so 100k unpaired quoting marks take 22ms instead of 2.7s ([#2](https://github.com/leehangzheng-png/question-bank-system/pull/2)). The trade-off is documented in that change: ordinary text costs about 6x, roughly 4ms per 100KB document.
+
+If any assumption above stops holding, re-open the matching alert and fix it instead of
+dismissing it again.
