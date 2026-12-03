@@ -1,0 +1,26 @@
+"""导出期的符号归一化（只改导出结果，不动库里的原文）。
+
+题库里混进了从 PDF/Word 抄来的"隔离形"符号，最典型的是 U+2022 •
+（它常是 OCR 把"中间点 ·"认成了项目符号）。导出时统一换成数学排版
+习惯的 U+00B7 ·，既不丢语义，也不会因为主字体缺字变成方框。
+"""
+from __future__ import annotations
+
+# 键是库里可能出现的写法，值是导出时使用的写法
+EXPORT_SYMBOL_MAP = {
+    "\u2022": "\u00b7",   # • -> ·
+    "\u00a0": " ",       # 不换行空格 -> 普通空格
+    "\ufb01": "fi",
+    "\ufb02": "fl",
+}
+
+
+def normalize_export_text(text: str) -> str:
+    """把导出时需要统一的符号替换掉；其余字符原样返回。"""
+    if not text:
+        return text
+    result = text
+    for source, target in EXPORT_SYMBOL_MAP.items():
+        if source in result:
+            result = result.replace(source, target)
+    return result

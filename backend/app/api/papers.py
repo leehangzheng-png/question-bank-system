@@ -1,8 +1,11 @@
 """试卷管理 API — CRUD、题目管理、导出。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Path
+import asyncio
 import io
+from types import SimpleNamespace
+
+from fastapi import APIRouter, Depends, Query, Path
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +20,7 @@ from app.schemas.common import ApiResponse, PaginatedData
 from app.services.paper_service import paper_service
 from app.api.route_commit import CommitRoute
 from app.schemas.paper_schema import (
+    PaperPreviewRequest,
     PaperCreate,
     PaperUpdate,
     PaperResponse,
@@ -166,6 +170,53 @@ async def reorder_paper_questions(
 # ------------------------------------------------------------
 # 试卷导出
 # ------------------------------------------------------------
+
+@router.post("/preview-pages", response_model=ApiResponse[dict])
+async def preview_paper_pages(
+    body: PaperPreviewRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """按当前编辑内容渲染 A4 预览页（PNG），与导出走同一套排版。
+
+    组卷中栏的分页此前是前端按块高估算的，和 PDF 的实际流量总有偏差，
+    页尾会出现「看着还有地方却没放题目」的空白。这里直接用导出器排版并
+    逐页栅格化，保证屏幕上看到的分页就是导出的分页。
+    """
+    import base64
+
+    import fitz  # PyMuPDF
+
+    from app.services.exporters.paper_pdf_exporter import PaperPdfExporter
+
+    questions = [question.model_dump() for question in body.questions]
+    paper = SimpleNamespace(
+        title=body.title, total_score=body.total_score,
+        time_limit_minutes=body.time_limit_minutes,
+    )
+    exporter = PaperPdfExporter()
+    buf = await asyncio.to_thread(
+        exporter.export, paper, questions,
+        include_answers=False, watermark=False, username=current_user.username,
+        image_scale=body.image_scale,
+    )
+    document = fitz.open(stream=buf.getvalue(), filetype="pdf")
+    try:
+        if document.page_count > 30:
+            raise ValidationError("试卷页数超过 30 页，请先拆分后再预览")
+        zoom = 1.2
+        pages = []
+        for page in document:
+            pixmap = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom))
+            pages.append(base64.b64encode(pixmap.tobytes("png")).decode("ascii"))
+        width = document[0].rect.width * zoom
+        height = document[0].rect.height * zoom
+    finally:
+        document.close()
+    return ApiResponse.ok(data={
+        "page_count": len(pages), "width": round(width, 1), "height": round(height, 1),
+        "pages": pages,
+    })
+
 
 CONTENT_TYPE_MAP = {
     "pdf": "application/pdf",

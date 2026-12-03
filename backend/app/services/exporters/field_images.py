@@ -9,6 +9,8 @@ from PIL import Image as PillowImage
 from app.services.asset_paths import existing_image_path
 from app.services.exporters.render_error import ExportRenderError
 from app.services.question_image_fields import question_image_texts
+from .font_fallback import escape_with_fallback
+from .symbol_normalize import normalize_export_text
 from .math_segments import render_segments
 from .paper_geometry import fit_image_size
 from .math_layout import MathRenderer
@@ -79,7 +81,7 @@ def word_field(doc,text,images,root,*,max_width=360,max_height=252,strict=False,
     renderer = renderer or MathRenderer()
     size = paragraph.style.font.size or doc.styles['Normal'].font.size
     for kind,value in rich_parts(text,images,strict=strict):
-        if kind=='text':paragraph.add_run(value);continue
+        if kind=='text':paragraph.add_run(normalize_export_text(value));continue
         if kind in ('math', 'display'):
             formula = renderer.render(value, size=size.pt if size else 11, display=kind == 'display')
             run = paragraph.add_run()
@@ -122,7 +124,7 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False
         current.clear()
     for kind,value in rich_parts(text,images,strict=strict):
         if kind=='text':
-            current.append(escape(value).replace('\n','<br/>'))
+            current.append(escape_with_fallback(value, style.fontName))
             continue
         if kind in ('math', 'display'):
             formula = renderer.render(value, size=style.fontSize, display=kind == 'display',
@@ -152,3 +154,92 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False
             flow.append(Paragraph('[图片不可用]',style))
     flush()
     return flow
+
+def option_rows(options, images, root, style, *, max_width, max_height, renderer=None):
+    """把选项按实测宽度打包成若干行（对齐参考卷的习惯）。
+
+    规则：按 A/B/C/D 顺序贪心放入当前行，放不下就换行；行内选项左对齐、
+    列宽均分。短选项通常一行 4 个，长选项一行 2 个，更长的落到 1 个。
+    含图或公式渲染失败的选项退化为每行 1 个，避免把图挤进格子。
+    """
+    from reportlab.platypus import Table, TableStyle, Paragraph
+
+    entries = []
+    for index, option in enumerate(options or []):
+        labelled = labelled_option(option, index)
+        flow = pdf_field(labelled, images, root, style,
+                         max_width=max_width, max_height=max_height, renderer=renderer)
+        pictures = _collect_pictures(flow)
+        entries.append({
+            "flow": flow,
+            "width": _estimate_text_width(labelled, style),
+            "has_picture": bool(pictures),
+        })
+
+    if not entries:
+        return []
+
+    # 含图选项不参与并排：图片被 KeepTogether 包着，塞进表格单元格会报
+    # 「too large on page」；直接按原有顺序平铺，每个选项一行。
+    if any(entry["has_picture"] for entry in entries):
+        flat = []
+        for entry in entries:
+            flat.extend(entry["flow"])
+        return flat
+    else:
+        # 长选项（超过版心 26%）一批只放 2 个，短选项最多放 4 个
+        max_columns = 2 if any(entry["width"] > max_width * 0.20 for entry in entries) else 4
+        rows, current, current_width = [], [], 0.0
+        gap = 8.0
+        for entry in entries:
+            added = entry["width"] + (gap if current else 0)
+            if current and (current_width + added > max_width or len(current) >= max_columns):
+                rows.append(current)
+                current, current_width = [entry], entry["width"]
+            else:
+                current.append(entry)
+                current_width += added
+        if current:
+            rows.append(current)
+
+    flowables = []
+    for row in rows:
+        columns = len(row)
+        cell_width = max_width / columns
+        table = Table([[entry["flow"] for entry in row]], colWidths=[cell_width] * columns)
+        table.setStyle(TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 8 if columns > 1 else 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+        ]))
+        flowables.append(table)
+    return flowables
+
+
+def _estimate_text_width(text, style):
+    """估算一段选项的打印宽度（报告 Paragraph 的实际自然宽度取不到）。"""
+    size = float(getattr(style, "fontSize", 11) or 11)
+    # 公式按内容长度近似：去掉 $ / \( \) 等定界符，命令名保留长度
+    plain = re.sub(r"[$\\]|_{2,}|\^", "", text or "")
+    total = 0.0
+    for char in plain:
+        if char == " ":
+            total += size * 0.30
+        elif ord(char) > 0x2E80:
+            total += size * 1.0
+        else:
+            total += size * 0.55
+    return total * 1.04
+
+
+def _collect_pictures(flow):
+    found = []
+    for item in flow:
+        name = type(item).__name__
+        if name == "Image":
+            found.append(item)
+        elif name == "KeepTogether":
+            found.extend(_collect_pictures(getattr(item, "_content", [])))
+    return found

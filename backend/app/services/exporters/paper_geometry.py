@@ -41,21 +41,21 @@ class PageGeometry:
 PDF_PAPER = PageGeometry(
     page_width=mm_to_pt(210), page_height=mm_to_pt(297),
     margin_left=mm_to_pt(15), margin_right=mm_to_pt(15),
-    margin_top=mm_to_pt(20), margin_bottom=mm_to_pt(20),
+    margin_top=mm_to_pt(18), margin_bottom=mm_to_pt(18),
 )
 # Word 试卷：A4 + 左右 25mm / 上下 20mm（与 paper_word_exporter 的 section 一致）
 WORD_PAPER = PageGeometry(
     page_width=mm_to_pt(210), page_height=mm_to_pt(297),
-    margin_left=mm_to_pt(25), margin_right=mm_to_pt(25),
-    margin_top=mm_to_pt(20), margin_bottom=mm_to_pt(20),
+    margin_left=mm_to_pt(20), margin_right=mm_to_pt(20),
+    margin_top=mm_to_pt(18), margin_bottom=mm_to_pt(18),
 )
 
 # 图片上限：版心的宽/高比例。"question" 是题干/解析里的图，"option" 是选项里的图。
 # 三档由试卷级设置选择（小/中/大），默认 medium。
 IMAGE_RATIOS = {
-    "small": {"question": (0.60, 0.12), "option": (0.34, 0.07)},
-    "medium": {"question": (0.80, 0.20), "option": (0.45, 0.12)},
-    "large": {"question": (0.90, 0.28), "option": (0.50, 0.16)},
+    "small": {"question": (0.55, 0.08), "option": (0.30, 0.05)},
+    "medium": {"question": (0.80, 0.14), "option": (0.45, 0.09)},
+    "large": {"question": (0.90, 0.20), "option": (0.55, 0.12)},
 }
 IMAGE_SCALES = tuple(IMAGE_RATIOS)
 DEFAULT_IMAGE_SCALE = "medium"

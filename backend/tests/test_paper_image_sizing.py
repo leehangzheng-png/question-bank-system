@@ -16,18 +16,29 @@ from app.services.exporters.paper_geometry import (
 
 
 def test_page_geometry_matches_exporter_margins():
-    # PDF：左右 15mm、上下 20mm；Word：左右 25mm、上下 20mm
+    # 按参考卷：PDF 左右 15mm、上下 18mm；Word 左右 20mm、上下 18mm
     assert PDF_PAPER.margin_left == pytest.approx(mm_to_pt(15))
-    assert PDF_PAPER.margin_top == pytest.approx(mm_to_pt(20))
-    assert WORD_PAPER.margin_left == pytest.approx(mm_to_pt(25))
+    assert PDF_PAPER.margin_top == pytest.approx(mm_to_pt(18))
+    assert PDF_PAPER.margin_bottom == pytest.approx(mm_to_pt(18))
+    assert WORD_PAPER.margin_left == pytest.approx(mm_to_pt(20))
     assert PDF_PAPER.content_width > WORD_PAPER.content_width
     assert PDF_PAPER.content_height == pytest.approx(WORD_PAPER.content_height)
 
 
-@pytest.mark.parametrize("role,ratio_w,ratio_h", [("question", 0.80, 0.20), ("option", 0.45, 0.12)])
-def test_image_box_uses_content_ratios(role, ratio_w, ratio_h):
+@pytest.mark.parametrize("scale,ratio_w,ratio_h", [
+    ("small", 0.55, 0.08), ("medium", 0.80, 0.14), ("large", 0.90, 0.20),
+])
+def test_question_image_ratios(scale, ratio_w, ratio_h):
     for geometry in (PDF_PAPER, WORD_PAPER):
-        width, height = image_box(geometry, role)
+        width, height = image_box(geometry, "question", scale)
+        assert width == pytest.approx(geometry.content_width * ratio_w)
+        assert height == pytest.approx(geometry.content_height * ratio_h)
+
+
+@pytest.mark.parametrize("ratio_w,ratio_h", [(0.45, 0.09)])
+def test_option_image_ratios(ratio_w, ratio_h):
+    for geometry in (PDF_PAPER, WORD_PAPER):
+        width, height = image_box(geometry, "option", "medium")
         assert width == pytest.approx(geometry.content_width * ratio_w)
         assert height == pytest.approx(geometry.content_height * ratio_h)
 
@@ -37,11 +48,11 @@ def test_image_box_rejects_unknown_role():
         image_box(PDF_PAPER, "caption")
 
 
-def test_default_question_height_is_twenty_percent_of_the_text_column():
-    # 20% 上限：A4 版心 728.5pt -> 约 145.7pt（51mm），而不是旧的 220pt
+def test_default_question_height_matches_the_reference_exam():
+    # 按参考卷：中档 14% 版心高 -> 739.8 * 0.14 ≈ 103.6pt（约 36mm）
     _, height = image_box(PDF_PAPER, "question")
-    assert height == pytest.approx(145.7, abs=0.3)
-    assert height < 220
+    assert height == pytest.approx(PDF_PAPER.content_height * 0.14, abs=0.3)
+    assert 95 < height < 115
 
 
 def test_fit_never_enlarges_a_small_image():

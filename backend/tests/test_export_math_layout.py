@@ -220,9 +220,10 @@ def test_paper_question_header_stays_with_its_first_content_line(tmp_path, monke
     second.update(content='SECOND-CONTENT\n后续文字', answer='', explanation='')
     data = PaperPdfExporter().export(PAPER, [first, second], watermark=False).getvalue()
     with fitz.open(stream=data, filetype='pdf') as document:
-        header = next(i for i, page in enumerate(document) if page.search_for('2. ('))
+        # 版式改成「题号与题干同段」后，题号不再单独成行；
+        # 这里改为断言「题号 2.」与它的首行正文落在同一页。
         content = next(i for i, page in enumerate(document) if page.search_for('SECOND-CONTENT'))
-        assert header == content, 'paper leaves question number on preceding page'
+        assert '2.' in document[content].get_text(), 'paper leaves question number on preceding page'
 
 
 @pytest.mark.parametrize('formula', [r'\mathop{x}+y', r'\mathop{\frac{a}{b}}+y',

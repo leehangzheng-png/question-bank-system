@@ -79,3 +79,15 @@ export function exportPaper(
     { format, include_answers: includeAnswers, watermark, image_scale: imageScale },
     { responseType: 'blob' })
 }
+/** 让后端用导出器排版后逐页栅格化：预览分页 == 导出分页（所见即所得）。 */
+export function previewPaperPages(body: {
+  title: string
+  total_score: number
+  time_limit_minutes: number | null
+  image_scale: 'small' | 'medium' | 'large'
+  questions: { content: string; options?: string[] | null; images?: (string | undefined)[] | null; type: number; score: number }[]
+}) {
+  return apiClient.post<ApiResponse<{ page_count: number; width: number; height: number; pages: string[] }>>(
+    '/papers/preview-pages', body,
+  )
+}

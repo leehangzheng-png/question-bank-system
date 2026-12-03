@@ -85,43 +85,58 @@ class PaperWordExporter:
         flow = []
         for group in group_questions(questions):
             for position, item in enumerate(group["questions"]):
-                flow.append((section_heading(group) if position == 0 else None, item))
-        questions = [item for _, item in flow]
-        for i, (section, q) in enumerate(flow):
+                flow.append((group if position == 0 else None, group, item))
+        questions = [item for _, _, item in flow]
+        for i, (section, current_group, q) in enumerate(flow):
             if section:
                 heading_para = doc.add_paragraph()
                 heading_para.paragraph_format.keep_with_next = True
-                heading_run = heading_para.add_run(section)
+                heading_run = heading_para.add_run(section_heading(section))
                 heading_run.bold = True
                 heading_run.font.size = Pt(12)
-            type_name = TYPE_NAMES.get(q.get("type", 1), "未知")
             score = q.get("score", 5)
+            question_type = int(q.get("type", 1) or 1)
+            images = q.get('images') or []
+            options = q.get('options') or []
 
-            # 题号 + 题型 + 配分
-            header = doc.add_paragraph()
-            header.paragraph_format.keep_with_next = True
-            header_run = header.add_run(f"{i+1}. ({type_name}，{score}分)")
-            header_run.bold = True
-            header_run.font.size = Pt(11)
-
-            images=q.get('images') or []
-            word_field(doc,q.get('content',''),images,settings.UPLOAD_DIR,
-                       max_width=question_box[0],max_height=question_box[1],renderer=renderer)
+            # 题号与题干同段（与 PDF、参考卷一致）
+            stem = f"{i+1}. {q.get('content', '')}"
+            if question_type == 3 and not options:
+                stem = stem.rstrip() + "（　　）"
+            if current_group is not None and current_group.get("per_score") is None:
+                score_text = str(int(score)) if float(score).is_integer() else f"{float(score):g}"
+                stem = stem.rstrip() + f"（{score_text}分）"
+            word_field(doc, stem, images, settings.UPLOAD_DIR,
+                       max_width=question_box[0], max_height=question_box[1], renderer=renderer)
             if not has_markers(q):
                 for index in range(len(images)):
-                    word_field(doc,'{{img:'+str(index)+'}}',images,settings.UPLOAD_DIR,
-                           max_width=question_box[0],max_height=question_box[1],renderer=renderer)
-            for index,option in enumerate(q.get('options') or []):
-                word_field(doc,labelled_option(option,index),images,settings.UPLOAD_DIR,
-                           max_width=option_box[0],max_height=option_box[1],renderer=renderer)
+                    word_field(doc, '{{img:'+str(index)+'}}', images, settings.UPLOAD_DIR,
+                               max_width=question_box[0], max_height=question_box[1], renderer=renderer)
 
-            # 答题区
-            spacer = doc.add_paragraph("")
-            spacer.paragraph_format.space_before = Pt(20)
-            spacer.paragraph_format.space_after = Pt(10)
+            # 选项：短选项一行多个（最多 4 个），长选项一行 2 个
+            if options:
+                # 带图的选项必须独占一段，否则图片会挂到错误的选项上
+                if any("{{img:" in option for option in options):
+                    per_row = 1
+                else:
+                    per_row = 4 if all(len(option) <= 12 for option in options) else 2
+                for start in range(0, len(options), per_row):
+                    row = options[start:start + per_row]
+                    text = "　　".join(
+                        labelled_option(option, start + offset) for offset, option in enumerate(row)
+                    )
+                    word_field(doc, text, images, settings.UPLOAD_DIR,
+                               max_width=option_box[0], max_height=option_box[1], renderer=renderer)
 
-            # 分隔线
-            doc.add_paragraph("─" * 60)
+            # 答题空间：选择题/判断题不占位；填空题 8mm；解答题 20mm
+            if question_type == 4:
+                gap = doc.add_paragraph("")
+                gap.paragraph_format.space_before = Pt(6)
+            elif question_type not in (1, 2, 3):
+                gap = doc.add_paragraph("")
+                gap.paragraph_format.space_before = Pt(24)
+            else:
+                gap = None
 
         # === 参考答案 ===
         if include_answers:

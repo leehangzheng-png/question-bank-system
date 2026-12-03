@@ -290,6 +290,21 @@ test('paper compose workbench', async t => {
       for (const fill of middle) assert.ok(fill >= 0.6, '非末页填充率不应低于 60%，实际 ' + JSON.stringify(fills))
     })
 
+    await scenario('预览优先显示后端按导出器排版出的分页图', async ({page, enter}) => {
+      // 1x1 透明 PNG：只验证前端把 pages 逐页渲染出来，不关心像素内容
+      const tiny = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+      await page.route('**/api/papers/preview-pages', async route => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        return route.fulfill({status: 200, contentType: 'application/json',
+          body: JSON.stringify({code: 0, msg: 'ok', data: {page_count: 2, width: 714, height: 1010, pages: [tiny, tiny]}})})
+      })
+      await enter()
+      await page.locator('.sheet .sheet-page').first().waitFor()
+      assert.equal(await page.locator('.sheet .sheet-page').count(), 2, '两页都要渲染出来')
+      assert.equal(await page.locator('.sheet .pb-question').count(), 0, '显示服务端分页图时不再叠加 DOM 分页')
+      assert.match(await page.locator('.preview-bar').innerText(), /共\s*2\s*页/)
+    })
+
     await scenario('选择/取消按钮贴在题目卡片的右下角', async ({page, enter}) => {
       await enter()
       // 按钮跟着视线走：判断题面内容有多长，动作都在右下角同一处
