@@ -51,6 +51,14 @@ def test_builtin_font_without_cmap_does_not_crash():
     assert escape_with_fallback("A•B", "Helvetica") == "A·B"
 
 
+def test_export_strips_zero_width_characters(cjk_font):
+    # 零宽字符会把 $…$ 拆断，KaTeX 解析失败后公式会退化成原文
+    assert normalize_export_text("EG\u200b/BC") == "EG/BC"
+    assert normalize_export_text("\ufeffA\u200d") == "A"
+    # 填空用的方块本身有意义，不能被清掉
+    assert normalize_export_text("5□(-1)") == "5□(-1)"
+
+
 def test_export_normalizes_the_bullet_to_a_middle_dot(cjk_font):
     # 库里的原文不动，导出时把 U+2022 换成 U+00B7（数学排版习惯的中间点）
     assert normalize_export_text("S△ABD•S△CDG") == "S△ABD·S△CDG"
