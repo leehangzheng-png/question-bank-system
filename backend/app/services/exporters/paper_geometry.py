@@ -52,10 +52,11 @@ WORD_PAPER = PageGeometry(
 
 # 图片上限：版心的宽/高比例。"question" 是题干/解析里的图，"option" 是选项里的图。
 # 三档由试卷级设置选择（小/中/大），默认 medium。
+# 中档 13% 是实测出来的临界点：试卷 1 在 14% 时会多出一页（图注把带图题顶过页边界）。
 IMAGE_RATIOS = {
-    "small": {"question": (0.55, 0.08), "option": (0.30, 0.05)},
-    "medium": {"question": (0.80, 0.14), "option": (0.45, 0.09)},
-    "large": {"question": (0.90, 0.20), "option": (0.55, 0.12)},
+    "small": {"question": (0.55, 0.07), "option": (0.30, 0.05)},
+    "medium": {"question": (0.80, 0.13), "option": (0.45, 0.09)},
+    "large": {"question": (0.90, 0.18), "option": (0.55, 0.11)},
 }
 IMAGE_SCALES = tuple(IMAGE_RATIOS)
 DEFAULT_IMAGE_SCALE = "medium"

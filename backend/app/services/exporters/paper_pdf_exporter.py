@@ -37,6 +37,20 @@ def _plain(text: str) -> str:
     return _xml_escape(cleaned)
 
 
+def _ends_with_picture(flowables) -> bool:
+    """判断这组 flowable 是否以图片结尾（跳过图后的 Spacer，也看 KeepTogether 内部）。"""
+    for item in reversed(list(flowables)):
+        name = type(item).__name__
+        if name == "Spacer":
+            continue
+        if name == "Image":
+            return True
+        if name == "KeepTogether":
+            return _ends_with_picture(getattr(item, "_content", []))
+        return False
+    return False
+
+
 class _PageNumberedCanvas(canvas.Canvas):
     """两遍输出，最后统一写「第 X 页 共 Y 页」（与参考卷页脚一致）。"""
 
@@ -84,6 +98,7 @@ class PaperPdfExporter:
         username: str = "",
         image_scale: str = "medium",
         cover_page: bool = False,
+        figure_captions: bool = True,
     ) -> io.BytesIO:
         """导出试卷为 PDF。
 
@@ -170,9 +185,16 @@ class PaperPdfExporter:
             block = list(pdf_field(stem, images, settings.UPLOAD_DIR, cn['content'],
                                    max_width=question_box[0], max_height=question_box[1], renderer=renderer))
             if not has_markers(q):
+                # 图直接跟在题干后面：按参考卷做法在图下加「第 N 题图」图注
                 for index in range(len(images)):
                     block.extend(pdf_field('{{img:'+str(index)+'}}', images, settings.UPLOAD_DIR, cn['content'],
                                            max_width=question_box[0], max_height=question_box[1], renderer=renderer))
+
+            # 图注：题干以图结尾时，紧接在图下补「第 N 题图」（居中五号），
+            # 位置必须在选项之前——参考卷就是"图 → 图注 → A/B/C/D"。
+            if figure_captions and images and _ends_with_picture(block):
+                block.append(Paragraph(_plain(f"第 {i + 1} 题图"), cn["caption"]))
+
             if options:
                 block.extend(option_rows(options, images, settings.UPLOAD_DIR, cn['options'],
                                          max_width=PDF_PAPER.content_width,
@@ -186,8 +208,9 @@ class PaperPdfExporter:
             else:
                 block.append(Spacer(1, 1*mm))
 
-            # 短题整块不拆页；长题仍允许跨页，避免页尾留下大空白
-            if self._block_height(block) <= PDF_PAPER.content_height * 0.45:
+            # 只有真正短小的题才整块不拆页（阈值 30% 版心高）；
+            # 阈值太高会把带图的长题整块推到下一页，反而留下大片空白。
+            if self._block_height(block) <= PDF_PAPER.content_height * 0.30:
                 story.append(KeepTogether(block))
             else:
                 story.extend(block)
@@ -239,4 +262,7 @@ class PaperPdfExporter:
             "content": ParagraphStyle("cn_ct", **{**cn_base, "fontSize": 10.5, "leading": 18.5}),
             "options": ParagraphStyle("cn_opt", **{**cn_base, "fontSize": 10.5, "leading": 18.5}),
             "small": ParagraphStyle("cn_sm", **{**cn_base, "fontSize": 9, "leading": 14}),
+            "caption": ParagraphStyle("cn_cap", **{**cn_base, "fontSize": 9, "leading": 11.5,
+                                                     "spaceBefore": 0, "spaceAfter": 0,
+                                                     "alignment": TA_CENTER}),
         }

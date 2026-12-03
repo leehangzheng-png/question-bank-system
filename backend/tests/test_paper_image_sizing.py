@@ -26,7 +26,7 @@ def test_page_geometry_matches_exporter_margins():
 
 
 @pytest.mark.parametrize("scale,ratio_w,ratio_h", [
-    ("small", 0.55, 0.08), ("medium", 0.80, 0.14), ("large", 0.90, 0.20),
+    ("small", 0.55, 0.07), ("medium", 0.80, 0.13), ("large", 0.90, 0.18),
 ])
 def test_question_image_ratios(scale, ratio_w, ratio_h):
     for geometry in (PDF_PAPER, WORD_PAPER):
@@ -49,10 +49,10 @@ def test_image_box_rejects_unknown_role():
 
 
 def test_default_question_height_matches_the_reference_exam():
-    # 按参考卷：中档 14% 版心高 -> 739.8 * 0.14 ≈ 103.6pt（约 36mm）
+    # 中档 13% 版心高（实测临界点：14% 会多出一页）-> 739.8 * 0.13 ≈ 96pt（约 34mm）
     _, height = image_box(PDF_PAPER, "question")
-    assert height == pytest.approx(PDF_PAPER.content_height * 0.14, abs=0.3)
-    assert 95 < height < 115
+    assert height == pytest.approx(PDF_PAPER.content_height * 0.13, abs=0.3)
+    assert 88 < height < 108
 
 
 def test_fit_never_enlarges_a_small_image():

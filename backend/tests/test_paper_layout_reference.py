@@ -84,3 +84,52 @@ def test_choice_question_does_not_reserve_answer_space():
     finally:
         choice.close()
         blank.close()
+
+def test_figure_caption_follows_images_without_markers():
+    from PIL import Image
+    import tempfile, pathlib, types
+    root = pathlib.Path(tempfile.mkdtemp())
+    target = root / "q" / "ab" / "fig.png"
+    target.parent.mkdir(parents=True)
+    Image.new("RGB", (400, 200), "white").save(target)
+    reference = target.relative_to(root).as_posix()
+
+    from app.config import settings
+    original = settings.UPLOAD_DIR
+    settings.UPLOAD_DIR = str(root)
+    try:
+        paper = types.SimpleNamespace(title="图注测试", total_score=3, time_limit_minutes=10)
+        question = {"id": 1, "content": "如图，求面积。", "options": [], "images": [reference],
+                    "answer": "略", "explanation": None, "type": 5, "score": 3}
+        data = PaperPdfExporter().export(paper, [question], include_answers=False,
+                                         watermark=False, username="cap").getvalue()
+        with fitz.open(stream=data, filetype="pdf") as document:
+            text = document[0].get_text()
+        assert "第 1 题图" in text, "题干后追加的图应带图注"
+    finally:
+        settings.UPLOAD_DIR = original
+
+
+def test_figure_caption_can_be_disabled():
+    from PIL import Image
+    import tempfile, pathlib, types
+    root = pathlib.Path(tempfile.mkdtemp())
+    target = root / "q" / "ab" / "fig2.png"
+    target.parent.mkdir(parents=True)
+    Image.new("RGB", (400, 200), "white").save(target)
+    reference = target.relative_to(root).as_posix()
+
+    from app.config import settings
+    original = settings.UPLOAD_DIR
+    settings.UPLOAD_DIR = str(root)
+    try:
+        paper = types.SimpleNamespace(title="图注测试", total_score=3, time_limit_minutes=10)
+        question = {"id": 1, "content": "如图，求面积。", "options": [], "images": [reference],
+                    "answer": "略", "explanation": None, "type": 5, "score": 3}
+        data = PaperPdfExporter().export(paper, [question], include_answers=False, watermark=False,
+                                         username="cap", figure_captions=False).getvalue()
+        with fitz.open(stream=data, filetype="pdf") as document:
+            text = document[0].get_text()
+        assert "第 1 题图" not in text
+    finally:
+        settings.UPLOAD_DIR = original

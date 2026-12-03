@@ -25,7 +25,7 @@ class PaperWordExporter:
     """
 
     def export(self, paper, questions: list[dict], include_answers: bool = False,
-               image_scale: str = "medium") -> io.BytesIO:
+               image_scale: str = "medium", figure_captions: bool = True) -> io.BytesIO:
         """导出试卷为 Word 文档。
 
         Args:
@@ -112,6 +112,13 @@ class PaperWordExporter:
                 for index in range(len(images)):
                     word_field(doc, '{{img:'+str(index)+'}}', images, settings.UPLOAD_DIR,
                                max_width=question_box[0], max_height=question_box[1], renderer=renderer)
+                    if figure_captions and images[index]:
+                        # Word 里图是逐张追加的，最后一张后面补图注
+                        if index == len(images) - 1:
+                            caption = doc.add_paragraph()
+                            caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                            caption.paragraph_format.space_after = Pt(6)
+                            caption.add_run(f"第 {i + 1} 题图").font.size = Pt(10.5)
 
             # 选项：短选项一行多个（最多 4 个），长选项一行 2 个
             if options:
