@@ -355,6 +355,9 @@ async function refreshServerPreview() {
 }
 
 function scheduleServerPreview() {
+  // 只在「预览」页签可见时才请求：结构页签下屏幕上看不到预览，
+  // 没必要为每次编辑付一次服务端排版（长卷要 0.3s+ 几百 KB）。
+  if (railTab.value !== 'preview') return
   if (previewTimer) clearTimeout(previewTimer)
   previewTimer = setTimeout(() => { void refreshServerPreview() }, 350)
 }
@@ -433,6 +436,8 @@ const appliedZoom = computed(() => {
 watch(chapterId, () => { void searchQuestions() })
 watch(blocks, () => { schedulePaginate(); scheduleServerPreview() }, { deep: true })
 watch(imageScale, () => { scheduleServerPreview() })
+// 切回预览页签时立刻补一次（期间可能在结构页签里改过卷）
+watch(railTab, tab => { if (tab === 'preview') scheduleServerPreview() })
 watch(zoomMode, () => { void paginate() })
 
 /* ---------- 加载 ---------- */
