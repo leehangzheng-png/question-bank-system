@@ -17,12 +17,26 @@ def cjk_font() -> str:
     return register_chinese_font()
 
 
+def _char_missing_from(font_name: str) -> str | None:
+    """找一个主字体确实没有的字符（不同系统的 CJK 字体覆盖范围不同）。"""
+    from reportlab.pdfbase import pdfmetrics
+    face = pdfmetrics.getFont(font_name).face
+    for candidate in ("\ufffd", "\u2022", "\u224c", "\u2460", "\u2300", "\u263a", "\U00020000"):
+        if ord(candidate) not in face.charToGlyph:
+            return candidate
+    return None
+
+
 def test_symbol_missing_from_primary_font_is_wrapped(cjk_font):
-    # U+FFFD 不在 SimHei 的 cmap 里，必须回退到备用字体而不是画方框
+    # 主字体缺字时必须回退到备用字体而不是画方框；
+    # 具体用哪个字符取决于环境（SimHei / Noto CJK 覆盖范围不同），所以动态挑一个。
     if ensure_fallback_font() is None:
         pytest.skip("this environment has no fallback font available")
-    markup = escape_with_fallback("④ S△ABD\ufffdS△CDG", cjk_font)
-    assert f'<font name="{FALLBACK_FONT_NAME}">\ufffd</font>' in markup
+    missing = _char_missing_from(cjk_font)
+    if missing is None:
+        pytest.skip("primary font covers every probe character")
+    markup = escape_with_fallback(f"④ S△ABD{missing}S△CDG", cjk_font)
+    assert f'<font name="{FALLBACK_FONT_NAME}">{missing}</font>' in markup
     assert "S△ABD" in markup
 
 
