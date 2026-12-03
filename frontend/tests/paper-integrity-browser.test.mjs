@@ -42,6 +42,10 @@ test('BIZ03 paper editor transaction journeys', async t => {
       const request = route.request(), url = new URL(request.url())
       if (!url.pathname.startsWith('/api/')) return route.continue()
       requests.push(`${request.method()} ${url.pathname}`)
+      // 预览渲染是只读请求，不属于"写事务"，也不能混进 writes 断言里
+      if (url.pathname === '/api/papers/preview-pages') {
+        return reply(route, {page_count: 0, width: 0, height: 0, pages: []})
+      }
       if (url.pathname === '/api/papers/' && request.method() === 'GET') {
         return reply(route, {items: config.delayDetail ? [basePaper, {...basePaper, id: 2, title: '第二份试卷', version: 9}] : [basePaper], total: config.delayDetail ? 2 : 1, page: 1, page_size: 20})
       }

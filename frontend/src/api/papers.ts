@@ -71,6 +71,23 @@ export function reorderPaperQuestions(id: number, items: QuestionScoreItem[], ve
 }
 
 // Export
-export function exportPaper(id: number, format: 'pdf' | 'docx', includeAnswers = false, watermark = true) {
-  return apiClient.post(`/papers/${id}/export`, { format, include_answers: includeAnswers, watermark }, { responseType: 'blob' })
+export function exportPaper(
+  id: number, format: 'pdf' | 'docx', includeAnswers = false, watermark = true,
+  imageScale: 'small' | 'medium' | 'large' = 'medium',
+) {
+  return apiClient.post(`/papers/${id}/export`,
+    { format, include_answers: includeAnswers, watermark, image_scale: imageScale },
+    { responseType: 'blob' })
+}
+/** 让后端用导出器排版后逐页栅格化：预览分页 == 导出分页（所见即所得）。 */
+export function previewPaperPages(body: {
+  title: string
+  total_score: number
+  time_limit_minutes: number | null
+  image_scale: 'small' | 'medium' | 'large'
+  questions: { content: string; options?: string[] | null; images?: (string | undefined)[] | null; type: number; score: number }[]
+}) {
+  return apiClient.post<ApiResponse<{ page_count: number; width: number; height: number; pages: string[] }>>(
+    '/papers/preview-pages', body,
+  )
 }

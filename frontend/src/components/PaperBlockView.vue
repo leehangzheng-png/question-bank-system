@@ -10,17 +10,24 @@
     <template v-else>
       <span class="pb-no">{{ block.no }}．</span><InlineQuestionText :text="block.content || ''" :images="block.images || []" />
       <div v-if="block.options && block.options.length" class="pb-opts">
-        <span v-for="(opt, i) in block.options" :key="i" class="pb-opt">{{ optionLabel(i) }} {{ stripOptionLabel(opt) }}</span>
+        <span v-for="(opt, i) in block.options" :key="i" class="pb-opt">
+          {{ optionLabel(i) }} <MathText :text="stripOptionLabel(opt)" />
+        </span>
       </div>
       <div v-else-if="block.type === 3" class="pb-opts pb-judge">（　　）</div>
-      <div v-if="block.type === 4" class="pb-answer"><span class="pb-line pb-line-short"></span></div>
-      <div v-else-if="block.type === 5" class="pb-answer"><span class="pb-line"></span></div>
+      <!-- 答题空间与 PDF 导出同口径：选择题/判断题 8mm，填空/解答题 15mm，末尾统一一条 60% 分隔线 -->
+      <div :class="['pb-answer', block.type === 4 || block.type === 5 ? 'pb-answer-tall' : 'pb-answer-short']">
+        <span v-if="block.type === 4" class="pb-line pb-line-short"></span>
+        <span v-else-if="block.type === 5" class="pb-line"></span>
+        <span class="pb-rule"></span>
+      </div>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
 import InlineQuestionText from '@/components/InlineQuestionText.vue'
+import MathText from '@/components/MathText.vue'
 import { stripOptionLabel } from '@/utils/optionText'
 
 export interface PaperBlock {
@@ -55,7 +62,11 @@ function optionLabel(index: number) {
 .pb-opts { margin-left: 20px; font-size: 13px; }
 .pb-opt { margin-right: 22px; white-space: nowrap; }
 .pb-judge { color: #333; }
-.pb-answer { padding-top: 4px; }
+.pb-answer { padding-top: 4px; display: flex; flex-direction: column; gap: 4px; }
+/* 8mm / 15mm 与 paper_pdf_exporter 的 answer_gap 对齐（1mm≈3.78px） */
+.pb-answer-short { padding-bottom: 26px; }
+.pb-answer-tall { padding-bottom: 53px; }
 .pb-line { display: inline-block; border-bottom: 1px solid #999; min-width: 420px; height: 22px; }
 .pb-line-short { min-width: 120px; }
+.pb-rule { display: block; width: 60%; border-bottom: 1px solid #ddd; }
 </style>

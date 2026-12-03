@@ -15,6 +15,11 @@
         controls-position="right" style="width: 108px" />
       <el-button :disabled="saving" @click="form.time_limit = undefined">不限时</el-button>
       <span class="sp" />
+      <span class="lbl">图片大小</span>
+      <el-select v-model="imageScale" size="small" style="width: 92px" data-testid="image-scale"
+        :disabled="saving" @change="onImageScaleChange">
+        <el-option v-for="option in IMAGE_SCALES" :key="option.value" :label="option.label" :value="option.value" />
+      </el-select>
       <span class="stat">题数 <b>{{ items.length }}</b></span>
       <span class="stat">总分 <b>{{ totalScore }}</b></span>
       <el-button type="primary" :loading="saving" :disabled="saveDisabled" @click="doSave">
@@ -120,7 +125,7 @@
 
           <template v-if="railTab === 'preview'">
             <div class="preview-bar">
-              <span class="stat">共 {{ pages.length }} 页 · A4</span>
+              <span class="stat">共 {{ pageCount }} 页 · A4</span>
               <span class="sp" />
               <el-button-group size="small">
                 <el-button :type="zoomMode === 'fit' ? 'primary' : 'default'" @click="zoomMode = 'fit'">适应</el-button>
@@ -129,11 +134,20 @@
             </div>
             <div class="pane-b preview-body" ref="canvasBody">
               <div class="paperwrap">
-                <div v-for="(page, pi) in pages" :key="pi" class="sheet" :style="{ zoom: appliedZoom }">
+                <!-- 后端分页图优先：与导出逐页一致 -->
+                <template v-if="pageImages.length">
+                  <div v-for="(encoded, pi) in pageImages" :key="'srv-' + pi" class="sheet sheet-rendered">
+                    <img class="sheet-page" :src="'data:image/png;base64,' + encoded" :alt="'第 ' + (pi + 1) + ' 页'" />
+                    <div class="pfoot">第 {{ pi + 1 }} 页 / 共 {{ pageImages.length }} 页</div>
+                  </div>
+                </template>
+                <template v-else>
+                <div v-for="(page, pi) in pages" :key="pi" class="sheet" :style="sheetStyle">
                   <PaperBlockView v-for="b in blocks.slice(page.start, page.end)" :key="b.key" :block="b" />
                   <div class="pfoot">第 {{ pi + 1 }} 页 / 共 {{ pages.length }} 页</div>
                 </div>
-                <div v-if="!items.length" class="sheet placeholder" :style="{ zoom: appliedZoom }">
+                </template>
+                <div v-if="!items.length" class="sheet placeholder" :style="sheetStyle">
                   <PaperBlockView v-for="b in blocks.slice(0, pages[0] ? pages[0].end : blocks.length)"
                     :key="b.key" :block="b" />
                   <div class="pfoot">第 1 页 / 共 1 页</div>
@@ -175,7 +189,7 @@
       </aside>
     </div>
     <!-- 隐藏测量容器：宽度与内边距必须与 .sheet 完全一致 -->
-    <div class="measure-host" ref="measureHost">
+    <div class="measure-host" ref="measureHost" :style="imageVarStyle">
       <PaperBlockView v-for="b in blocks" :key="'m-' + b.key" :block="b" />
     </div>
 
@@ -193,10 +207,11 @@ import MathText from '@/components/MathText.vue'
 import PaperBlockView, { type PaperBlock } from '@/components/PaperBlockView.vue'
 import PaperExportDialog from '@/components/PaperExportDialog.vue'
 import { stripOptionLabel } from '@/utils/optionText'
+import { IMAGE_SCALES, SCALE_PREVIEW, readImageScale, writeImageScale, type PaperImageScale } from '@/utils/paperImageScale'
 import SubjectTree from '@/components/SubjectTree.vue'
 import { getQuestions, getQuestion, type QuestionListItem } from '@/api/questions'
 import { getFavoriteItems, type FavoriteItem } from '@/api/favorites'
-import { createPaper, updatePaper, getPaper, type PaperCreate } from '@/api/papers'
+import { createPaper, updatePaper, getPaper, previewPaperPages, type PaperCreate } from '@/api/papers'
 
 const route = useRoute()
 const router = useRouter()
@@ -307,13 +322,67 @@ const blocks = computed<PaperBlock[]>(() => {
 })
 
 const pages = ref<{ start: number; end: number }[]>([{ start: 0, end: 0 }])
+// 后端按导出器排版出的分页图；有值时直接显示它（所见即所得），
+// 没有（接口失败/仍在生成）就退回按块高估算的 DOM 预览。
+const pageImages = ref<string[]>([])
+const pageCount = computed(() => pageImages.value.length || pages.value.length)
+let previewToken = 0
+let previewTimer: ReturnType<typeof setTimeout> | null = null
+
+async function refreshServerPreview() {
+  const token = ++previewToken
+  try {
+    const response = await previewPaperPages({
+      title: form.value.title.trim() || '未命名试卷',
+      total_score: totalScore.value,
+      time_limit_minutes: form.value.time_limit ?? null,
+      image_scale: imageScale.value,
+      questions: items.value.map(item => ({
+        content: item.content || '',
+        options: item.options ?? null,
+        images: item.images ?? null,
+        type: item.type ?? 1,
+        score: Number(item.score) || 0,
+      })),
+    })
+    if (token !== previewToken) return
+    // apiClient 的拦截器只校验 code，不拆包：真正的负载在 response.data.data
+    const payload = (response as any)?.data?.data
+    pageImages.value = Array.isArray(payload?.pages) && payload.pages.length ? payload.pages : []
+  } catch {
+    if (token === previewToken) pageImages.value = []
+  }
+}
+
+function scheduleServerPreview() {
+  if (previewTimer) clearTimeout(previewTimer)
+  previewTimer = setTimeout(() => { void refreshServerPreview() }, 350)
+}
+// 连续增删题目会并发触发分页；用代次号保证只有最后一次测量生效，
+// 否则旧的一次可能后完成，把 pages 写成对不上当前 blocks 的范围（表现为空页/空白）。
+let paginateToken = 0
+let paginateTimer: ReturnType<typeof setTimeout> | null = null
+
+function schedulePaginate() {
+  if (paginateTimer) clearTimeout(paginateTimer)
+  paginateTimer = setTimeout(() => { void paginate() }, 60)
+}
 
 async function paginate() {
+  const token = ++paginateToken
   await nextTick()
+  if (token !== paginateToken) return
   const host = measureHost.value
   const usable = SHEET_HEIGHT - PAD_Y * 2 - FOOTER
+  // 块高连同上下 margin 一起算：预览的块用 padding 排间距，但外层若有 margin
+  // getBoundingClientRect 不计入，会和 PDF 的实际流量差出几像素一页。
   const heights = host
-    ? Array.from(host.children).map(child => (child as HTMLElement).getBoundingClientRect().height)
+    ? Array.from(host.children).map(child => {
+      const el = child as HTMLElement
+      const style = getComputedStyle(el)
+      return el.getBoundingClientRect().height
+        + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0)
+    })
     : []
   const ranges: { start: number; end: number }[] = []
   let start = 0
@@ -328,8 +397,30 @@ async function paginate() {
     ranges.push({ start, end })
     start = end
   }
-  pages.value = ranges.length ? ranges : [{ start: 0, end: 0 }]
+  if (token !== paginateToken) return
+  const total = blocks.value.length
+  // 去掉空页，并把范围夹在当前块数内：删题之后旧范围可能指向空切片
+  const cleaned = ranges
+    .map(range => ({ start: Math.min(range.start, total), end: Math.min(range.end, total) }))
+    .filter(range => range.end > range.start)
+  pages.value = cleaned.length ? cleaned : [{ start: 0, end: 0 }]
 }
+
+// 图片大小档位：与导出共用同一份设置（localStorage），预览立刻跟着变
+const imageScale = ref<PaperImageScale>(readImageScale())
+function onImageScaleChange(value: PaperImageScale) {
+  writeImageScale(value)
+}
+// 图片上限必须先落到「隐藏测量容器」上，再谈分页：
+// 少了这两个变量，测量容器里的图按 240px 兜底撑高，块高被高估，页尾就留出空白。
+const imageVarStyle = computed(() => {
+  const size = SCALE_PREVIEW[imageScale.value]
+  return {
+    '--inline-image-max-width': size.maxWidth + 'px',
+    '--inline-image-max-height': size.maxHeight + 'px',
+  }
+})
+const sheetStyle = computed(() => ({ zoom: appliedZoom.value, ...imageVarStyle.value }))
 
 const appliedZoom = computed(() => {
   if (zoomMode.value === 'fit') {
@@ -340,7 +431,8 @@ const appliedZoom = computed(() => {
 })
 
 watch(chapterId, () => { void searchQuestions() })
-watch(blocks, () => { void paginate() }, { deep: true })
+watch(blocks, () => { schedulePaginate(); scheduleServerPreview() }, { deep: true })
+watch(imageScale, () => { scheduleServerPreview() })
 watch(zoomMode, () => { void paginate() })
 
 /* ---------- 加载 ---------- */
@@ -633,8 +725,16 @@ async function prefillFromFavoriteFolder() {
   void router.replace({ path: route.path })
 }
 
+// 图片/公式是异步解码的：测高时它们可能还是 0 高，量完才撑开。
+// 用 ResizeObserver 盯住测量容器，内容真正变化后再分一次页。
+let measureObserver: ResizeObserver | null = null
+
 onMounted(async () => {
   bindCanvasObserver()
+  if (measureHost.value && typeof ResizeObserver !== 'undefined') {
+    measureObserver = new ResizeObserver(() => { schedulePaginate() })
+    measureObserver.observe(measureHost.value)
+  }
   await init()
   await prefillFromFavoriteFolder()
 })
@@ -642,6 +742,11 @@ onBeforeUnmount(() => {
   generation += 1
   searchGeneration += 1
   observer?.disconnect()
+  measureObserver?.disconnect()
+  measureObserver = null
+  if (paginateTimer) { clearTimeout(paginateTimer); paginateTimer = null }
+  if (previewTimer) { clearTimeout(previewTimer); previewTimer = null }
+  previewToken += 1
 })
 
 function typeName(type: number) { return typeNames[type] ?? '未知' }
@@ -698,7 +803,11 @@ function plain(text: string) { return (text || '').replace(/\{\{img:(\d+)\}\}/g,
   border-bottom: 1px solid var(--color-border-light); flex: 0 0 auto; }
 .preview-body { padding: 10px; background: var(--color-bg-hover); display: flex; justify-content: center; }
 .paperwrap { padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.sheet-rendered { padding: 0; overflow: hidden; }
+.sheet-page { display: block; width: 100%; height: auto; }
 .sheet { width: 794px; height: 1123px; background: #fff; padding: 56px 62px; position: relative;
+  /* 图片上限与 PDF/Word 导出同口径：版心（670×1011px）的 80% 宽、20% 高 */
+  --inline-image-max-width: 536px; --inline-image-max-height: 202px;
   box-shadow: 0 6px 20px rgba(15, 23, 42, .12); overflow: hidden; flex: 0 0 auto; }
 .sheet .pfoot { position: absolute; bottom: 14px; left: 0; right: 0; text-align: center;
   font-size: 11px; color: #666; }

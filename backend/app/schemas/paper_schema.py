@@ -1,7 +1,7 @@
 """试卷写入合同：严格编号、有限分数、显式清空及乐观版本。"""
 from __future__ import annotations
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 PositiveId = Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)]
@@ -91,3 +91,26 @@ class PaperExportRequest(BaseModel):
     format: str
     include_answers: bool = False
     watermark: bool = True
+    # 图片尺寸档位：小/中/大；不传时用 default（与预览、Word 导出同一套比例）
+    image_scale: Literal["small", "medium", "large"] = "medium"
+
+class PaperPreviewQuestion(BaseModel):
+    """预览用的题目快照：与导出同一套字段，允许未保存的编辑。"""
+
+    content: str = ""
+    options: list[str] | None = None
+    images: list[str] | None = None
+    answer: Any = None
+    explanation: str | None = None
+    type: int = 1
+    score: float = 3
+
+
+class PaperPreviewRequest(BaseModel):
+    """按当前编辑内容渲染预览页（与导出同一套排版，确保所见即所得）。"""
+
+    title: str = "未命名试卷"
+    total_score: float = 0
+    time_limit_minutes: int | None = None
+    image_scale: Literal["small", "medium", "large"] = "medium"
+    questions: list[PaperPreviewQuestion] = Field(default_factory=list, max_length=200)

@@ -19,13 +19,28 @@ const LONG = '如图，在 Rt△ABC 中，∠C=90°，AC=6，BC=8．点 D 从 A 
 // 题干里的 {{img:N}} 要真的换成图，而不是一条「含图」占位条
 const FIGURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAA8CAIAAAAiz+n/AAAB7UlEQVR4nO2czWnDQBBG5Y8chQqI6nATriCwBaSmFGBIBW7CdSTklEPIPTmILJJ2Vz/RajSzMw9j1rKw4DF+9mV1+vj8qYz9AcE1DBNNh000EQ/9F89P71TXVcHL66Nf20QTYaKPSEd05o21RAtsE02EiSbCRBMhT7S73P2zICDXshPlOv6vgyEuprU7eL2dK/bImGg3ObwiRluAaDf0eL2du8fEOQxhLdpd7qHl6Jq/a76iXSAubHHomq1uCMpFFSM8ztM1R9EunYsoIpINQVGehnlGICvK03DOCMRFWWhGIDoXKRi6hvRcSEk2CsiFiGSjmFwwTzZKykUKDq5RWC7YJptUtCPJBc9ko7Aos002iowyw4yg1ChzywiKzwWTjEBJLlKQuYaeXBybbKjKxYHJhsJcHJJs6MwFfUbyiJaYC+KMQGeU6TMCtVGeJa9rKI8yWbL/I7rIXOyd7NWiy87FfsleJ1pDLlJsdL1UtKpc7JHsRaIV5iJ7sudFa85FxmTPiLZc5MpIUrRFOW9GTv1b/fhNzN9fb7MfaqT81k276DYSI8sW5VlGUxiO6XifYXhG3bR2t5Ql1E3bt/e3jk102Bf/FTCWEOrqKx002r9hirfgR7uflIHozrX97m0n1DgWbRS7tUIJJrqi4RfcYWW+dcV0IAAAAABJRU5ErkJggg=='
 
+// 800x400 的占位图：尺寸算错（测量高估/低估）只有大图才会暴露
+const FIGURE_BIG = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="#eef"/></svg>')
+
 const paper = id => ({
   id, title: '分组测试卷', description: '', version: 4, question_count: 2, total_score: 8,
   time_limit_minutes: 60, created_at: '2026-01-01', updated_at: '2026-01-01',
   questions: [
-    { qid: 1, id: 1, score: 3, content: '第一道选择题', type: 1, options: ['A. 1', 'B. 2'], images: [] },
+    { qid: 1, id: 1, score: 3, content: '第一道选择题', type: 1, options: ['$\\pm 1$', 'B. 2'], images: [] },
     { qid: 3, id: 3, score: 5, content: '第一道判断题', type: 3, options: null, images: [] },
   ],
+})
+
+// 专门用来量分页的试卷：5 道题，每题一张 800x400 的大图
+const bigPaper = () => ({
+  id: 13, title: '大图分页测试卷', description: '', version: 1, question_count: 5, total_score: 20,
+  time_limit_minutes: 60, created_at: '2026-01-01', updated_at: '2026-01-01',
+  questions: Array.from({length: 5}, (_, i) => ({
+    qid: 4, id: 4, score: 4, type: 5,
+    content: '第 ' + (i + 1) + ' 道解答题（附图 {{img:0}}）：请写出完整解题过程。',
+    options: null, images: [FIGURE_BIG],
+  })),
 })
 
 const listing = [
@@ -61,7 +76,10 @@ test('paper compose workbench', async t => {
     await page.route('**/api/**', async route => {
       const url = new URL(route.request().url())
       if (!url.pathname.startsWith('/api/')) return route.continue()
-      if (/^\/api\/papers\/\d+$/.test(url.pathname)) return reply(route, paper(Number(url.pathname.split('/').pop())))
+      if (/^\/api\/papers\/\d+$/.test(url.pathname)) {
+        const id = Number(url.pathname.split('/').pop())
+        return reply(route, id === 13 ? bigPaper() : paper(id))
+      }
       if (url.pathname === '/api/subjects/tree') return reply(route, [{
         id: 5, name: '数学', parent_id: null, sort: 0, question_count: 4, children: [
           {id: 6, name: '七年级', parent_id: 5, sort: 0, question_count: 1, children: [
@@ -146,6 +164,147 @@ test('paper compose workbench', async t => {
       assert.equal(await page.locator('.rail .item').count(), 3)
       assert.equal(await page.locator('.rail .item.sel').count(), 1)
     })
+    await scenario('A4 预览的图片大小可选小/中/大，并与导出请求一致', async ({page, enter}) => {
+      const scaleRequests = []
+      await page.route('**/api/papers/*/export', async route => {
+        scaleRequests.push(route.request().postDataJSON())
+        return route.fulfill({status: 200, contentType: 'application/pdf', body: 'PDF'})
+      })
+      await enter()
+      await page.locator('.qcard').filter({hasText: '第二道解答题'}).getByTestId('pick').click()
+      const image = page.locator('.sheet .inline-field-image img').first()
+      await image.waitFor()
+      // 纸面 794×1123、内边距 56/62 -> 版心 670×1011；三档与后端纸面比例一一对应
+      const limits = () => image.evaluate(el => {
+        const style = getComputedStyle(el)
+        return style.maxHeight + ' x ' + style.maxWidth
+      })
+      assert.equal(await limits(), '202px x 536px', '默认中档：高 20% / 宽 80%')
+
+      const pickScale = async label => {
+        await page.getByTestId('image-scale').click()
+        await page.locator('.el-select-dropdown__item').filter({hasText: label}).first().click()
+      }
+      await pickScale('小')
+      await page.waitForFunction(() => {
+        const img = document.querySelector('.sheet .inline-field-image img')
+        return img && getComputedStyle(img).maxHeight === '121px'
+      })
+      assert.equal(await limits(), '121px x 402px', '小档：高 12% / 宽 60%')
+      await pickScale('大')
+      await page.waitForFunction(() => {
+        const img = document.querySelector('.sheet .inline-field-image img')
+        return img && getComputedStyle(img).maxHeight === '283px'
+      })
+      assert.equal(await limits(), '283px x 603px', '大档：高 28% / 宽 90%')
+
+      // 导出请求要带上当前档位，导出的 PDF 才会与预览一致
+      await page.locator('.compose-bar').getByRole('button', {name: '导出'}).click()
+      await page.locator('[data-testid="export-image-scale"]').waitFor()
+      await page.locator('.el-dialog__footer button.el-button--primary').click()
+      const deadline = Date.now() + 5000
+      while (scaleRequests.length === 0 && Date.now() < deadline) await page.waitForTimeout(50)
+      assert.equal(scaleRequests.length, 1, '应发出一次导出请求；当前地址 ' + page.url())
+      assert.equal(scaleRequests[0].image_scale, 'large', '导出请求必须带上当前图片大小')
+    })
+
+    await scenario('预览里每题都留出与 PDF 同口径的答题空间', async ({page, enter}) => {
+      await enter()
+      // 试卷 12 自带两道题（选择题 + 判断题），预览里应已经排好
+      const questions = page.locator('.sheet .pb-question')
+      await questions.first().waitFor()
+      const count = await questions.count()
+      assert.ok(count >= 2, '预览应至少有 2 道题，实际 ' + count)
+      // 选择题/判断题 8mm ≈ 26px；每道题后面都要有一条 60% 分隔线
+      for (let i = 0; i < count; i += 1) {
+        const box = questions.nth(i)
+        const padding = await box.evaluate(el => getComputedStyle(el.querySelector('.pb-answer-short, .pb-answer-tall')).paddingBottom)
+        assert.match(padding, /^(26|53)px$/, '答题空间应为 26px（8mm）或 53px（15mm），实际 ' + padding)
+        assert.equal(await box.locator('.pb-rule').count(), 1, '每题后面要有分隔线')
+      }
+    })
+
+    await scenario('预览里的选项公式也交给 KaTeX，不露出原文', async ({page, enter}) => {
+      await enter()
+      const option = page.locator('.sheet .pb-opt').first()
+      await option.waitFor()
+      // KaTeX 把可见字形放在 .katex-html（aria-hidden），MathML 与 annotation 里是源码
+      const visible = await option.evaluate(el => el.querySelector('.katex-html')?.textContent ?? '')
+      assert.match(visible, /±/, '选项应渲染成 ±1，实际 ' + JSON.stringify(visible))
+      assert.doesNotMatch(visible, /\$/, '可见文本里不能残留 $ 定界符：' + JSON.stringify(visible))
+      assert.doesNotMatch(visible, /pm/, '可见文本里不能残留 \\pm 原文：' + JSON.stringify(visible))
+    })
+
+    await scenario('删题再加题后预览不留空页', async ({page, enter}) => {
+      await enter()
+      await page.waitForFunction(() => document.querySelectorAll('.sheet .pb-question').length === 2)
+      await page.locator('.qcard').filter({hasText: '第一道判断题'}).getByTestId('unpick').click()
+      await page.waitForFunction(() => document.querySelectorAll('.sheet .pb-question').length === 1)
+      await page.locator('.qcard').filter({hasText: '第二道解答题'}).getByTestId('pick').click()
+      await page.waitForFunction(() => document.querySelectorAll('.sheet .pb-question').length === 2)
+      const sheets = page.locator('.sheet')
+      const count = await sheets.count()
+      await page.waitForFunction(
+        n => new RegExp('共\\s*' + n + '\\s*页').test(document.querySelector('.preview-bar')?.innerText || ''),
+        count,
+      )
+      for (let i = 0; i < count; i += 1) {
+        const filled = await sheets.nth(i).locator('.pb-question, .pb-section, .pb-title').count()
+        assert.ok(filled > 0, '第 ' + (i + 1) + ' 页是空页')
+      }
+    })
+
+    await scenario('测量容器的图片上限与纸面一致', async ({page, enter}) => {
+      await enter()
+      await page.locator('.qcard').filter({hasText: '第二道解答题'}).getByTestId('pick').click()
+      await page.waitForFunction(() => document.querySelector('.sheet .inline-field-image img')
+        && document.querySelector('.measure-host .inline-field-image img'))
+      const limits = await page.evaluate(() => {
+        const pick = selector => {
+          const el = document.querySelector(selector)
+          if (!el) return 'missing'
+          const style = getComputedStyle(el)
+          return style.maxHeight + ' x ' + style.maxWidth
+        }
+        return {
+          sheet: pick('.sheet .inline-field-image img'),
+          measure: pick('.measure-host .inline-field-image img'),
+        }
+      })
+      assert.match(String(limits.sheet), /^202px/, '纸面一侧应取中档上限 202px：' + JSON.stringify(limits))
+      assert.equal(limits.measure, limits.sheet, '测量容器必须与纸面同口径：' + JSON.stringify(limits))
+    })
+
+    await scenario('大图也不再让预览在页尾留下大片空白', async ({page}) => {
+      // 用专门的 5 道大图题试卷：尺寸算错时这里会出现 <60% 的页
+      await page.goto(origin + '/papers/13/edit')
+      await page.waitForFunction(() => document.querySelectorAll('.sheet .pb-question').length === 5)
+      await page.waitForTimeout(300)
+      const fills = await page.evaluate(() => Array.from(document.querySelectorAll('.sheet')).map(sheet => {
+        const box = sheet.getBoundingClientRect()
+        const blocks = Array.from(sheet.querySelectorAll('.pb')).map(el => el.getBoundingClientRect().bottom)
+        const bottom = blocks.length ? Math.max(...blocks) : box.top
+        return Number(((bottom - box.top) / box.height).toFixed(3))
+      }))
+      const middle = fills.slice(0, -1)
+      for (const fill of middle) assert.ok(fill >= 0.6, '非末页填充率不应低于 60%，实际 ' + JSON.stringify(fills))
+    })
+
+    await scenario('预览优先显示后端按导出器排版出的分页图', async ({page, enter}) => {
+      // 1x1 透明 PNG：只验证前端把 pages 逐页渲染出来，不关心像素内容
+      const tiny = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+      await page.route('**/api/papers/preview-pages', async route => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        return route.fulfill({status: 200, contentType: 'application/json',
+          body: JSON.stringify({code: 0, msg: 'ok', data: {page_count: 2, width: 714, height: 1010, pages: [tiny, tiny]}})})
+      })
+      await enter()
+      await page.locator('.sheet .sheet-page').first().waitFor()
+      assert.equal(await page.locator('.sheet .sheet-page').count(), 2, '两页都要渲染出来')
+      assert.equal(await page.locator('.sheet .pb-question').count(), 0, '显示服务端分页图时不再叠加 DOM 分页')
+      assert.match(await page.locator('.preview-bar').innerText(), /共\s*2\s*页/)
+    })
+
     await scenario('选择/取消按钮贴在题目卡片的右下角', async ({page, enter}) => {
       await enter()
       // 按钮跟着视线走：判断题面内容有多长，动作都在右下角同一处
