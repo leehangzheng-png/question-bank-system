@@ -18,10 +18,16 @@ logger = logging.getLogger(__name__)
 
 FALLBACK_FONT_NAME = "QBFallback"
 _CANDIDATES = (
+    # Windows
     "C:/Windows/Fonts/msyh.ttc",
     "C:/Windows/Fonts/simsun.ttc",
+    # Linux CI / 服务器：DejaVu 几乎必装，且有 •、 等符号
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+    # macOS
+    "/System/Library/Fonts/PingFang.ttc",
 )
 _registered: str | None = None
 _attempted = False

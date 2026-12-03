@@ -7,7 +7,7 @@ import fitz
 import pytest
 
 from app.services.exporters.chinese_font import register_chinese_font
-from app.services.exporters.font_fallback import FALLBACK_FONT_NAME, escape_with_fallback
+from app.services.exporters.font_fallback import FALLBACK_FONT_NAME, ensure_fallback_font, escape_with_fallback
 from app.services.exporters.symbol_normalize import normalize_export_text
 from app.services.exporters.paper_pdf_exporter import PaperPdfExporter
 
@@ -19,6 +19,8 @@ def cjk_font() -> str:
 
 def test_symbol_missing_from_primary_font_is_wrapped(cjk_font):
     # U+FFFD 不在 SimHei 的 cmap 里，必须回退到备用字体而不是画方框
+    if ensure_fallback_font() is None:
+        pytest.skip("this environment has no fallback font available")
     markup = escape_with_fallback("④ S△ABD\ufffdS△CDG", cjk_font)
     assert f'<font name="{FALLBACK_FONT_NAME}">\ufffd</font>' in markup
     assert "S△ABD" in markup
