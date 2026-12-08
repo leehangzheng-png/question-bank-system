@@ -12,8 +12,12 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import re
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 # 判断题的布尔同义词（大小写不敏感）
 _TRUE_VALUES = {"正确", "对", "是", "true", "yes", "t", "y", "√", "1", "a"}
@@ -112,8 +116,31 @@ def _split_multi(answer: Any) -> list[str]:
     return result
 
 
+def unwrap_json_encoded(value: Any) -> Any:
+    """把"被 JSON 再编码一次"的字符串还原成原文。
+
+    历史导入曾经把答案文本当 JSON 字符串又序列化一次（库里存成 '"C"'
+    或 '"$\\\\frac{1}{2}$"')，导致页面和导出显示多余引号、公式里的双反斜杠
+    变成非法 LaTeX。写入侧这里做一次自愈，导出侧也有一层兜底。
+    """
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if len(text) < 2 or not (text.startswith('"') and text.endswith('"')):
+        return value
+    try:
+        decoded = json.loads(text)
+    except Exception:
+        return value
+    return decoded if isinstance(decoded, str) else value
+
+
 def normalize_answer_for_write(answer: Any, qtype: int) -> Any:
     """写入数据库前归一化答案格式（就地约定见模块 docstring）。"""
+    unwrapped = unwrap_json_encoded(answer)
+    if unwrapped is not answer and unwrapped != answer:
+        logger.warning("answer contained a JSON-encoded string; decoded before write")
+    answer = unwrapped
     if qtype == 3:
         parsed = to_bool(answer)
         return parsed if parsed is not None else answer
