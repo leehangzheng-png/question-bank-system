@@ -122,13 +122,21 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False
             paragraph_style = style.clone('math_' + style.name, autoLeading='max')
             flow.append(Paragraph(value, paragraph_style))
         current.clear()
-    for kind,value in rich_parts(text,images,strict=strict):
+    parts = list(rich_parts(text,images,strict=strict))
+    for position,(kind,value) in enumerate(parts):
         if kind=='text':
             current.append(escape_with_fallback(value, style.fontName))
             continue
         if kind in ('math', 'display'):
-            formula = renderer.render(value, size=style.fontSize, display=kind == 'display',
-                                      max_width=max_width - style.leftIndent - style.rightIndent)
+            try:
+                formula = renderer.render(value, size=style.fontSize, display=kind == 'display',
+                                          max_width=max_width - style.leftIndent - style.rightIndent)
+            except ExportRenderError:
+                if strict:
+                    raise
+                # 单条公式坏掉不该让整份卷子导不出来：退回原文，至少能看出问题在哪
+                current.append(escape_with_fallback("\u0024" + value + "\u0024", style.fontName))
+                continue
             if kind == 'display':
                 flush()
                 flow.append(Image(BytesIO(formula.png), width=formula.width, height=formula.height, hAlign='LEFT'))
@@ -137,12 +145,20 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False
                 current.append(f'<img src="data:image/png;base64,{encoded}" '
                                f'width="{formula.width}" height="{formula.height}" valign="{formula.baseline}"/>')
             continue
-        flush()
         path=existing_image_path(Path(root),value)
         try:
             if path is None:raise ValueError('image unavailable')
             width,height=image_points(path)
             draw_width,draw_height=fit_image_size(width,height,max_width,max_height)
+            # 行内小图（解析里以图片形式存的 1/2 分式就是这样）必须留在句子中，
+            # 否则会 flush 段落，把「＝」和后面的文字挤到下一行。
+            if _fits_inline(current, parts, position, draw_height, style, max_width):
+                encoded = base64.b64encode(path.read_bytes()).decode('ascii')
+                valign = -(draw_height - style.fontSize) / 2
+                current.append('<img src="data:image/png;base64,' + encoded + '" '
+                               + 'width="%.2f" height="%.2f" valign="%.2f"/>' % (draw_width, draw_height, valign))
+                continue
+            flush()
             image=Image(str(path),width=draw_width,height=draw_height,hAlign='LEFT')
             # Keep a short option label on the same page as its picture.
             if flow and isinstance(flow[-1],Paragraph) and len(flow[-1].getPlainText())<100:
@@ -154,6 +170,24 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False
             flow.append(Paragraph('[图片不可用]',style))
     flush()
     return flow
+
+def _fits_inline(current, parts, position, draw_height, style, max_width):
+    """判断图片能否作为行内图片塞进当前段落。
+
+    条件：① 同一行内图片前后都有文字；② 高度不超过三倍行距（1/2 这类小图）。
+    """
+    if draw_height > (style.leading or style.fontSize) * 3:
+        return False
+    before = ''.join(current)
+    same_line_before = before.rsplit('\n', 1)[-1].strip() != ''
+    after_text = ''
+    if position + 1 < len(parts) and parts[position + 1][0] == 'text':
+        after_text = parts[position + 1][1]
+    same_line_after = after_text.lstrip(' ').split('\n')[0].strip() != ''
+    if not (same_line_before or same_line_after):
+        return False
+    return draw_height <= max_width
+
 
 def option_rows(options, images, root, style, *, max_width, max_height, renderer=None):
     """把选项按实测宽度打包成若干行（对齐参考卷的习惯）。

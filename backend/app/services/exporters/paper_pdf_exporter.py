@@ -24,6 +24,7 @@ from app.services.exporters.math_layout import MathRenderer
 from app.services.exporters.field_images import pdf_field, has_markers, option_rows
 from app.services.exporters.paper_geometry import PDF_PAPER, image_box
 from app.services.exporters.paper_sections import group_questions, section_heading
+from app.services.exporters.symbol_normalize import clean_answer_text
 
 TYPE_NAMES = {1: "单选题", 2: "多选题", 3: "判断题", 4: "填空题", 5: "简答题"}
 DIFF_NAMES = {1: "易", 2: "较易", 3: "中", 4: "较难", 5: "难"}
@@ -221,7 +222,7 @@ class PaperPdfExporter:
             story.append(Paragraph("<b>参考答案</b>", cn["title"]))
             story.append(Spacer(1, 5*mm))
             for i, q in enumerate(questions):
-                answer = str(q.get("answer", ""))
+                answer = clean_answer_text(q.get("answer", ""))
                 score = q.get("score", 5)
                 story.extend(pdf_field(f"{i+1}. {answer}　　({score}分)",q.get('images') or [],settings.UPLOAD_DIR,cn['content'],
                                        max_width=question_box[0],max_height=question_box[1],renderer=renderer))

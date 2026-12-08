@@ -13,6 +13,7 @@ from app.config import settings
 from app.services.exporters.math_layout import MathRenderer
 from app.services.exporters.field_images import word_field, has_markers, labelled_option
 from app.services.exporters.paper_geometry import WORD_PAPER, image_box
+from app.services.exporters.symbol_normalize import clean_answer_text
 from app.services.exporters.paper_sections import group_questions, section_heading
 
 TYPE_NAMES = {1: "单选题", 2: "多选题", 3: "判断题", 4: "填空题", 5: "简答题"}
@@ -156,7 +157,7 @@ class PaperWordExporter:
 
             doc.add_paragraph("")
             for i, q in enumerate(questions):
-                ans_para = word_field(doc,f"{i+1}. {q.get('answer', '')}",q.get('images') or [],settings.UPLOAD_DIR,
+                ans_para = word_field(doc,f"{i+1}. {clean_answer_text(q.get('answer', ''))}",q.get('images') or [],settings.UPLOAD_DIR,
                                       max_width=question_box[0],max_height=question_box[1],renderer=renderer)
                 for ans_run in ans_para.runs:
                     ans_run.font.size = Pt(11)

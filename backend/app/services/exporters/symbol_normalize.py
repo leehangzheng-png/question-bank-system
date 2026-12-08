@@ -31,3 +31,23 @@ def normalize_export_text(text: str) -> str:
         if source in result:
             result = result.replace(source, target)
     return result
+
+def clean_answer_text(value) -> str:
+    """答案展示用：历史数据里答案是"JSON 字符串字面量"时先解码。
+
+    tools/repair_json_encoded_answers.py 修过一版库，但导入端还可能再犯，
+    这里留一层兜底：只有整串被引号包住且能 json.loads 出字符串时才解码。
+    """
+    if not isinstance(value, str):
+        return "" if value is None else str(value)
+    text = value.strip()
+    if len(text) >= 2 and text.startswith('"') and text.endswith('"'):
+        import json
+
+        try:
+            decoded = json.loads(text)
+        except Exception:
+            return value
+        if isinstance(decoded, str):
+            return decoded
+    return value
