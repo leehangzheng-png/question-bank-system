@@ -45,6 +45,8 @@ def main() -> int:
     parser.add_argument("--db", default=str(DB))
     parser.add_argument("--limit", type=int, default=0, help="只检查前 N 题")
     parser.add_argument("--out", default="", help="报告输出路径")
+    parser.add_argument("--degrade", action="store_true",
+                        help="额外统计：按顶层 +/- 拆段后能恢复多少条")
     args = parser.parse_args()
 
     from app.services.exporters.math_validation import checked_mathml
@@ -96,6 +98,25 @@ def main() -> int:
         print("按字段：", dict(field_counter))
     for error, count in error_counter.most_common(5):
         print("  %4d  %s" % (count, error))
+
+    if args.degrade and failures:
+        from app.services.exporters.formula_degrade import split_top_level
+
+        failing_bodies = {(item[2], item[3]) for item in failures}
+        recovered = 0
+        plain_needed = 0
+        for body, _display in failing_bodies:
+            pieces = split_top_level(body)
+            if len(pieces) >= 2:
+                try:
+                    for piece in pieces:
+                        checked_mathml(piece, False, 10.5)
+                    recovered += 1
+                    continue
+                except Exception:
+                    pass
+            plain_needed += 1
+        print("拆段后可完整渲染：" + str(recovered) + " 条；仍需纯文本兜底：" + str(plain_needed) + " 条")
 
     out = Path(args.out) if args.out else ROOT.parent / "tmp" / ("math-audit-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".md")
     out.parent.mkdir(parents=True, exist_ok=True)

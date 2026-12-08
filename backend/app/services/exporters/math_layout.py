@@ -30,7 +30,15 @@ def rasterize(source, size, display):
     import fitz
     import ziamath
     with _render_lock:
-        formula = ziamath.Math(checked_mathml(source, display, size), size=size, margin=1)
+        try:
+            mathml = checked_mathml(source, display, size)
+        except ExportRenderError:
+            raise
+        except Exception as exc:
+            # latex2mathml 对残缺写法会抛自己的异常（如 MissingEndError）：
+            # 统一收敛成 formula_rendering，导出层才好按同一套规则降级。
+            raise ExportRenderError('formula_rendering') from exc
+        formula = ziamath.Math(mathml, size=size, margin=1)
         nodes, count = [formula.node], 0
         while nodes:
             node = nodes.pop()

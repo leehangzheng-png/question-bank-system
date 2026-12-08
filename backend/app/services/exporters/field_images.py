@@ -10,6 +10,7 @@ from app.services.asset_paths import existing_image_path
 from app.services.exporters.render_error import ExportRenderError
 from app.services.question_image_fields import question_image_texts
 from .font_fallback import escape_with_fallback
+from .formula_degrade import plain_text, split_top_level
 from .symbol_normalize import normalize_export_text
 from .math_segments import render_segments
 from .paper_geometry import fit_image_size
@@ -114,14 +115,25 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False
     from reportlab.platypus import Image,Paragraph,Spacer,KeepTogether
     flow=[]
     current = []
+    inline_height = 0.0          # 本段行内图片的最大高度，用来撑开行距
+    inline_descent = 0.0         # 行内图片相对基线下沉的最大值（valign 的绝对值）
     renderer = renderer or MathRenderer()
     def flush():
+        nonlocal inline_height, inline_descent
         value = ''.join(current)
         if value.strip():
-            # Let tall inline fractions reserve real space between baselines.
-            paragraph_style = style.clone('math_' + style.name, autoLeading='max')
+            # 行内公式/图片比正文高时，行距必须同步放大，否则下一行会压在图上
+            base_leading = style.leading or style.fontSize
+            if inline_height > base_leading:
+                # 只有比正文行更高的行内内容才撑行距，避免整页被撑散
+                leading = inline_height + 2 * inline_descent + 2
+            else:
+                leading = base_leading
+            paragraph_style = style.clone('math_' + style.name, autoLeading='max', leading=leading)
             flow.append(Paragraph(value, paragraph_style))
         current.clear()
+        inline_height = 0.0
+        inline_descent = 0.0
     parts = list(rich_parts(text,images,strict=strict))
     for position,(kind,value) in enumerate(parts):
         if kind=='text':
@@ -134,8 +146,12 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False
             except ExportRenderError:
                 if strict:
                     raise
-                # 单条公式坏掉不该让整份卷子导不出来：退回原文，至少能看出问题在哪
-                current.append(escape_with_fallback("\u0024" + value + "\u0024", style.fontName))
+                # 超预算：按顶层 +/- 拆段逐段渲染，仍不行的段退回可读纯文本
+                piece_height = _append_split_math(renderer, value, style, max_width, current)
+                if piece_height:
+                    inline_height = max(inline_height, piece_height)
+                    continue
+                current.append(escape_with_fallback(plain_text(value), style.fontName))
                 continue
             if kind == 'display':
                 flush()
@@ -144,6 +160,9 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False
                 encoded = base64.b64encode(formula.png).decode('ascii')
                 current.append(f'<img src="data:image/png;base64,{encoded}" '
                                f'width="{formula.width}" height="{formula.height}" valign="{formula.baseline}"/>')
+                # 行内公式也可能比正文高（分式/矩阵），行距要跟着撑开
+                inline_height = max(inline_height, formula.height)
+                inline_descent = max(inline_descent, abs(formula.baseline))
             continue
         path=existing_image_path(Path(root),value)
         try:
@@ -153,6 +172,8 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False
             # 行内小图（解析里以图片形式存的 1/2 分式就是这样）必须留在句子中，
             # 否则会 flush 段落，把「＝」和后面的文字挤到下一行。
             if _fits_inline(current, parts, position, draw_height, style, max_width):
+                inline_height = max(inline_height, draw_height)
+                inline_descent = max(inline_descent, abs((draw_height - style.fontSize) / 2))
                 encoded = base64.b64encode(path.read_bytes()).decode('ascii')
                 valign = -(draw_height - style.fontSize) / 2
                 current.append('<img src="data:image/png;base64,' + encoded + '" '
@@ -161,8 +182,12 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False
             flush()
             image=Image(str(path),width=draw_width,height=draw_height,hAlign='LEFT')
             # Keep a short option label on the same page as its picture.
-            if flow and isinstance(flow[-1],Paragraph) and len(flow[-1].getPlainText())<100:
-                flow[-1]=KeepTogether([flow[-1],image])
+            # 段落里已经有行内公式/图片时不要再包 KeepTogether：它按子项高度求和，
+            # 算不到行内图片的负 valign，会让下一段压上来。
+            previous = flow[-1] if flow and isinstance(flow[-1], Paragraph) else None
+            has_inline = previous is not None and '<img' in getattr(previous, 'text', '')
+            if previous is not None and not has_inline and len(previous.getPlainText()) < 100:
+                flow[-1]=KeepTogether([previous,image])
             else:flow.append(image)
             flow.append(Spacer(1,4))
         except Exception as exc:
@@ -170,6 +195,27 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False
             flow.append(Paragraph('[图片不可用]',style))
     flush()
     return flow
+
+def _append_split_math(renderer, source, style, max_width, current):
+    """把超长公式按顶层 +/- 拆段渲染；返回这些段的最大高度（0 表示没处理）。"""
+    pieces = split_top_level(source)
+    if len(pieces) < 2:
+        return 0.0
+    inner_width = max_width - style.leftIndent - style.rightIndent
+    tallest = 0.0
+    for piece in pieces:
+        try:
+            formula = renderer.render(piece, size=style.fontSize, display=False, max_width=inner_width)
+        except ExportRenderError:
+            current.append(escape_with_fallback(plain_text(piece), style.fontName))
+            continue
+        tallest = max(tallest, formula.height)
+        encoded = base64.b64encode(formula.png).decode('ascii')
+        current.append('<img src="data:image/png;base64,' + encoded + '" '
+                       + 'width="%.2f" height="%.2f" valign="%s"/>'
+                       % (formula.width, formula.height, formula.baseline))
+    return tallest
+
 
 def _fits_inline(current, parts, position, draw_height, style, max_width):
     """判断图片能否作为行内图片塞进当前段落。
