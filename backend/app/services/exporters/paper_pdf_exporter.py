@@ -307,11 +307,11 @@ class PaperPdfExporter:
 
             # 答题空间：选择题/判断题只写字母，不占位；填空题 8mm；解答题 20mm
             if question_type == 4:
-                block.append(Spacer(1, 8*mm))
+                block.append(Spacer(1, 4*mm))
             elif question_type not in (1, 2, 3):
                 block.append(Spacer(1, 20*mm))
             else:
-                block.append(Spacer(1, 1*mm))
+                block.append(Spacer(1, 0.5*mm))
 
             # 除题号行外，图与选项统一缩进两字，与续行对齐
             block = _indent_items(block, indent, PDF_PAPER.content_width)

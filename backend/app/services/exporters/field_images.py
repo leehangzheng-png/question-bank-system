@@ -17,6 +17,52 @@ from .paper_geometry import fit_image_size
 from .math_layout import MathRenderer
 
 MARKER=re.compile(r'\{\{img:(\d+)\}\}')
+# 短小的「数值/变量 + 比较符 + 数值」片段（如 0≤t≤36、x=2）单独渲染成公式，
+# 否则中文按字断行会从中间把它拆开（变成「（0≤t≤」/「36）」）。
+_TOKEN = re.compile(r'(?<![0-9A-Za-z.$])([0-9A-Za-z.]+(?:[ \t]*[≤≥≈=±×÷][ \t]*[0-9A-Za-z.]+)+)(?![0-9A-Za-z.$])')
+_SYMBOL_TEX = {'≤': r'\le ', '≥': r'\ge ', '≈': r'\approx ', '±': r'\pm ',
+               '×': r'\times ', '÷': r'\div '}
+
+
+def split_numeric_tokens(text: str):
+    """把文本切成 [('text', ...) / ('math', ...)]，数值片段升级为公式。"""
+    if not text:
+        return []
+    pieces = []
+    cursor = 0
+    for match in _TOKEN.finditer(text):
+        token = match.group(1)
+        if len(token) > 20 or any('\u4e00' <= ch <= '\u9fff' for ch in token):
+            continue
+        if match.start() > cursor:
+            pieces.append(('text', text[cursor:match.start()]))
+        body = token
+        for symbol, tex in _SYMBOL_TEX.items():
+            body = body.replace(symbol, tex)
+        pieces.append(('math', body))
+        cursor = match.end()
+    if cursor < len(text):
+        pieces.append(('text', text[cursor:]))
+    return pieces
+
+
+def protect_numeric_tokens(text: str) -> str:
+    """把 0≤t≤36 这类短片段包进公式定界符，让排版时不可拆分。"""
+    if not text:
+        return text
+
+    def replace(match):
+        token = match.group(1)
+        if len(token) > 20 or any(ch >= '\u4e00' and ch <= '\u9fff' for ch in token):
+            return token
+        body = token
+        for symbol, tex in _SYMBOL_TEX.items():
+            body = body.replace(symbol, tex)
+        delimiter = chr(36)
+        return delimiter + body + delimiter
+
+    return _TOKEN.sub(replace, text)
+
 
 
 def has_markers(item):
@@ -139,7 +185,13 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,
         current.clear()
         inline_height = 0.0
         inline_descent = 0.0
-    parts = list(rich_parts(text,images,strict=strict))
+    # 只在「非公式」文本里把 0≤t≤36 这类片段升级成公式片段，避免破坏已有 $...$
+    parts = []
+    for kind, value in rich_parts(text, images, strict=strict):
+        if kind == 'text':
+            parts.extend(split_numeric_tokens(value))
+        else:
+            parts.append((kind, value))
     for position,(kind,value) in enumerate(parts):
         if kind=='text':
             current.append(escape_with_fallback(value, style.fontName))
