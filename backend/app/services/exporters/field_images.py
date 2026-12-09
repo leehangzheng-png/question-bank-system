@@ -21,9 +21,9 @@ MARKER=re.compile(r'\{\{img:(\d+)\}\}')
 # 否则中文按字断行会从中间把它拆开（变成「（0≤t≤」/「36）」）。
 _TOKEN = re.compile(r'(?<![0-9A-Za-z.$])([0-9A-Za-z.]+(?:[ \t]*[≤≥≈=±×÷][ \t]*[0-9A-Za-z.]+)+)(?![0-9A-Za-z.$])')
 # 数学命令 → Unicode 字符：用 <nobr> 包成不可断行的文本，比公式图片更好排版
-_SYMBOL_TEXT = {'\leq': '≤', '\le': '≤', '\geq': '≥', '\ge': '≥',
-                '\neq': '≠', '\ne': '≠', '\approx': '≈', '\pm': '±',
-                '\times': '×', '\div': '÷', '\lt': '<', '\gt': '>'}
+_SYMBOL_TEXT = {r'\leq': '≤', r'\le': '≤', r'\geq': '≥', r'\ge': '≥',
+                r'\neq': '≠', r'\ne': '≠', r'\approx': '≈', r'\pm': '±',
+                r'\times': '×', r'\div': '÷', r'\lt': '<', r'\gt': '>', r'\circ': '°'}
 
 
 _REL_ONLY = re.compile(r'^\s*\\(?:leq|le|geq|ge|neq|ne|lt|gt)|^\s*[<>=]\s*$')
@@ -223,11 +223,12 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,
     from reportlab.platypus import Image,Paragraph,Spacer,KeepTogether
     flow=[]
     current = []
+    flushed_paragraphs = 0
     inline_height = 0.0          # 本段行内图片的最大高度，用来撑开行距
     inline_descent = 0.0         # 行内图片相对基线下沉的最大值（valign 的绝对值）
     renderer = renderer or MathRenderer()
     def flush():
-        nonlocal inline_height, inline_descent
+        nonlocal inline_height, inline_descent, flushed_paragraphs
         value = ''.join(current)
         if value.strip():
             # 行内公式/图片比正文高时，行距必须同步放大，否则下一行会压在图上
@@ -241,8 +242,14 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,
                 leading = base_leading
             # 行内内容已按 max_inline_height 缩放，行距直接用算好的值，
             # 不让 autoLeading='max' 再按图片高度改行距（否则同一段答案行距忽大忽小）
-            paragraph_style = style.clone('math_' + style.name, leading=leading)
+            overrides = {'leading': leading}
+            # 第一段用悬挂缩进（题号顶格），后续段（被图片/公式切断的续写）
+            # 不能再缩第一行，否则「（5分）」这类尾巴会回到版心左边界
+            if flushed_paragraphs > 0:
+                overrides['firstLineIndent'] = 0
+            paragraph_style = style.clone('math_' + style.name, **overrides)
             flow.append(Paragraph(value, paragraph_style))
+            flushed_paragraphs += 1
         current.clear()
         inline_height = 0.0
         inline_descent = 0.0
