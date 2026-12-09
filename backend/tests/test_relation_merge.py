@@ -1,4 +1,4 @@
-"""被拆成「文字 + $\\leq$ + 文字」的区间写法要合并成一条公式。"""
+"""区间写法要整体不可断行：0≤t≤36 不能被拆成两行。"""
 from __future__ import annotations
 
 from reportlab.lib.styles import ParagraphStyle
@@ -14,7 +14,7 @@ def _leq():
     return BACKSLASH + "leq"
 
 
-def test_relation_sequence_is_merged_into_one_formula():
+def test_relation_sequence_is_merged_into_one_unbreakable_run():
     parts = [
         ("text", "设时间为t(0"),
         ("math", _leq()),
@@ -23,9 +23,9 @@ def test_relation_sequence_is_merged_into_one_formula():
         ("text", "36)，当t为何值时"),
     ]
     merged = merge_relation_sequences(parts)
-    assert [kind for kind, _ in merged] == ["text", "math", "text"]
-    # 紧挨着的括号一起并进公式，避免「t(」留在上一行
-    assert merged[1][1] == "( 0 " + _leq() + " t " + _leq() + " 36 )"
+    assert [kind for kind, _ in merged] == ["text", "nobr", "text"]
+    # 括号一并纳入，符号转成 Unicode，整体作为不可断行文本
+    assert merged[1][1] == "(0≤t≤36)"
     assert merged[0][1].endswith("t")
     assert merged[2][1].startswith("，")
 
@@ -35,10 +35,11 @@ def test_plain_text_without_relation_is_untouched():
     assert merge_relation_sequences(parts) == parts
 
 
-def test_pdf_field_keeps_the_range_as_one_image():
+def test_pdf_field_keeps_the_range_inline_with_surrounding_text():
     text = ("设时间为t(0" + DOLLAR + _leq() + DOLLAR + "t" + DOLLAR + _leq() + DOLLAR
             + "36)，当t为何值时")
     flow = pdf_field(text, [], "", STYLE)
     out = "".join(getattr(item, "text", "") for item in flow)
-    assert out.count("<img") == 1, "区间应只生成一张公式图片"
-    assert "36" not in out.replace("<img", ""), "36 不应再作为可断行的纯文本出现"
+    assert "<nobr>(0≤t≤36)</nobr>" in out
+    assert "<img" not in out, "区间应作为文本，而不是独占一行的公式图片"
+    assert out.startswith("设时间为t") and "，当t为何值时" in out

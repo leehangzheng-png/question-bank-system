@@ -20,8 +20,10 @@ MARKER=re.compile(r'\{\{img:(\d+)\}\}')
 # 短小的「数值/变量 + 比较符 + 数值」片段（如 0≤t≤36、x=2）单独渲染成公式，
 # 否则中文按字断行会从中间把它拆开（变成「（0≤t≤」/「36）」）。
 _TOKEN = re.compile(r'(?<![0-9A-Za-z.$])([0-9A-Za-z.]+(?:[ \t]*[≤≥≈=±×÷][ \t]*[0-9A-Za-z.]+)+)(?![0-9A-Za-z.$])')
-_SYMBOL_TEX = {'≤': r'\le ', '≥': r'\ge ', '≈': r'\approx ', '±': r'\pm ',
-               '×': r'\times ', '÷': r'\div '}
+# 数学命令 → Unicode 字符：用 <nobr> 包成不可断行的文本，比公式图片更好排版
+_SYMBOL_TEXT = {'\leq': '≤', '\le': '≤', '\geq': '≥', '\ge': '≥',
+                '\neq': '≠', '\ne': '≠', '\approx': '≈', '\pm': '±',
+                '\times': '×', '\div': '÷', '\lt': '<', '\gt': '>'}
 
 
 _REL_ONLY = re.compile(r'^\s*\\(?:leq|le|geq|ge|neq|ne|lt|gt)|^\s*[<>=]\s*$')
@@ -39,6 +41,10 @@ def merge_relation_sequences(parts):
                 and parts[index + 1][0] == 'math' and _REL_ONLY.match(parts[index + 1][1])):
             pieces = [tail.group(1)]
             cursor = index + 1
+            def to_text(value):
+                for command, symbol in _SYMBOL_TEXT.items():
+                    value = value.replace(command, symbol)
+                return value.replace(' ', '')
             suffix = ''
             advanced = False
             while (cursor + 1 < len(parts) and parts[cursor][0] == 'math'
@@ -46,7 +52,7 @@ def merge_relation_sequences(parts):
                 head = re.match('(' + _SHORT_TOKEN + ')', parts[cursor + 1][1])
                 if not head:
                     break
-                pieces.append(parts[cursor][1].strip())
+                pieces.append(to_text(parts[cursor][1]))
                 pieces.append(head.group(1))
                 suffix = parts[cursor + 1][1][head.end():]
                 cursor += 2
@@ -66,7 +72,7 @@ def merge_relation_sequences(parts):
                     suffix_text = suffix_text[1:]
                 if prefix:
                     merged.append(('text', prefix))
-                merged.append(('math', ' '.join(pieces)))
+                merged.append(('nobr', ''.join(pieces)))
                 if suffix_text:
                     merged.append(('text', suffix_text))
                 index = cursor
@@ -84,13 +90,18 @@ def split_numeric_tokens(text: str):
         token = match.group(1)
         if len(token) > 20 or any('\u4e00' <= ch <= '\u9fff' for ch in token):
             continue
-        if match.start() > cursor:
-            pieces.append(('text', text[cursor:match.start()]))
-        body = token
-        for symbol, tex in _SYMBOL_TEX.items():
-            body = body.replace(symbol, tex)
-        pieces.append(('math', body))
-        cursor = match.end()
+        start, end = match.start(), match.end()
+        # 紧邻的括号一并纳入，避免「（」留在上一行
+        if start > cursor and text[start - 1] in '(（':
+            start -= 1
+            token = text[start] + token
+        if end < len(text) and text[end] in ')）':
+            token = token + text[end]
+            end += 1
+        if start > cursor:
+            pieces.append(('text', text[cursor:start]))
+        pieces.append(('nobr', token))
+        cursor = end
     if cursor < len(text):
         pieces.append(('text', text[cursor:]))
     return pieces
@@ -246,6 +257,9 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,
     for position,(kind,value) in enumerate(parts):
         if kind=='text':
             current.append(escape_with_fallback(value, style.fontName))
+            continue
+        if kind=='nobr':
+            current.append('<nobr>' + escape_with_fallback(value, style.fontName) + '</nobr>')
             continue
         if kind in ('math', 'display'):
             try:
