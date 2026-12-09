@@ -38,6 +38,67 @@ def _plain(text: str) -> str:
     return _xml_escape(cleaned)
 
 
+def _attach_caption(block, text: str, style) -> bool:
+    """把「第 N 题图」挂到最后一张图（或并排的一组图）下面，按图宽居中。"""
+    from reportlab.platypus import Image as ReportLabImage, Table, TableStyle
+
+    def apply(items):
+        # 从尾部收集连续的图片（允许中间夹 Spacer），支持 图(1) 图(2) 并排
+        collected = []
+        for index in range(len(items) - 1, -1, -1):
+            item = items[index]
+            name = type(item).__name__
+            if name == "Image":
+                collected.append((index, item))
+                continue
+            if name == "Spacer":
+                continue
+            break
+        if not collected:
+            return False
+        collected.reverse()
+        images = [item for _, item in collected]
+        first = collected[0][0]
+        for index, _ in reversed(collected[1:]):
+            del items[index]
+        width = sum(image.drawWidth for image in images)
+        caption = Paragraph(text, style)
+        first_row = images + [""] * (len(images) - 1)
+        table = Table([first_row, [caption] + [""] * (len(images) - 1)],
+                      colWidths=[image.drawWidth for image in images])
+        table.setStyle(TableStyle([
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("SPAN", (0, 1), (-1, 1)),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+        ]))
+        table.hAlign = "LEFT"
+        items[first] = table
+        return True
+
+    if apply(block):
+        return True
+    for item in reversed(block):
+        if type(item).__name__ == "KeepTogether":
+            if apply(getattr(item, "_content", [])):
+                return True
+    return False
+
+
+def _count_pictures(flowables) -> int:
+    """统计这组 flowable 里真正的图片个数（含 KeepTogether 内部）。"""
+    total = 0
+    for item in flowables:
+        name = type(item).__name__
+        if name == "Image":
+            total += 1
+        elif name == "KeepTogether":
+            total += _count_pictures(getattr(item, "_content", []))
+    return total
+
+
 def _ends_with_picture(flowables) -> bool:
     """判断这组 flowable 是否以图片结尾（跳过图后的 Spacer，也看 KeepTogether 内部）。"""
     for item in reversed(list(flowables)):
@@ -209,8 +270,11 @@ class PaperPdfExporter:
 
             # 图注：题干以图结尾时，紧接在图下补「第 N 题图」（居中五号），
             # 位置必须在选项之前——参考卷就是"图 → 图注 → A/B/C/D"。
+            # 只有单图的题目加「第 N 题图」：多图（图(1)/图(2) 并排）自带标注，
+            # 图注挂在其中一张下面反而错位。
             if figure_captions and images and _ends_with_picture(block):
-                block.append(Paragraph(_plain(f"第 {i + 1} 题图"), cn["caption"]))
+                # 图注要落在图片正下方（居中于图片宽度），而不是整行居中
+                _attach_caption(block, _plain(f"第 {i + 1} 题图"), cn["caption"])
 
             if options:
                 block.extend(option_rows(options, images, settings.UPLOAD_DIR, cn['options'],
