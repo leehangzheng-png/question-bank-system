@@ -68,3 +68,35 @@ def test_answer_lines_keep_a_uniform_leading():
         assert leading <= median <= leading + 4, f"行距中位数应接近 {leading}，实际 {median}（{sorted(set(gaps))}）"
     finally:
         document.close()
+
+def test_continuation_lines_hang_by_two_characters():
+    long_text = "第 1 题：" + "这段话足够长，会折行到下一行继续书写，" * 4 + "（　　）"
+    questions = [{
+        "id": 1, "content": long_text, "options": ["1", "2", "3", "4"], "images": [],
+        "answer": "A", "explanation": None, "type": 1, "score": 3,
+    }]
+    document = _render(questions)
+    try:
+        page = document[0]
+        lines = []
+        for block in page.get_text("dict")["blocks"]:
+            if block.get("type") != 0:
+                continue
+            for line in block["lines"]:
+                text = "".join(span["text"] for span in line["spans"]).strip()
+                if text:
+                    lines.append((round(line["bbox"][0], 1), round(line["bbox"][1], 1), text))
+        lines.sort(key=lambda item: item[1])
+        indent = 10.5 * 2
+        number_line = next(item for item in lines if item[2].startswith("1."))
+        assert abs(number_line[0] - PDF_PAPER.margin_left) < 0.8, (
+            f"题号行应顶格，实际 {number_line[0]}")
+        # 题号之后的所有行（含折行、选项）都不允许顶格
+        body = [item for item in lines if item[1] > number_line[1] + 5]
+        assert body, "应有折行后的正文"
+        tight = [item for item in body if item[0] < PDF_PAPER.margin_left + indent - 1.5]
+        assert not tight, f"这些行顶格了：{[(x, t[:12]) for x, _, t in tight]}"
+        hung = [item for item in body if abs(item[0] - (PDF_PAPER.margin_left + indent)) < 1.5]
+        assert hung, "应至少有一行缩进两字"
+    finally:
+        document.close()

@@ -87,6 +87,27 @@ def _attach_caption(block, text: str, style) -> bool:
     return False
 
 
+def _indent_items(items, indent: float, content_width: float):
+    """把首行之外的图片/表格整体右移 indent（题号行保持顶格）。"""
+    from reportlab.platypus import Image as ReportLabImage, Table, TableStyle
+
+    result = []
+    for index, item in enumerate(items):
+        if index == 0 or not isinstance(item, (ReportLabImage, Table)):
+            result.append(item)
+            continue
+        wrapper = Table([["", item]], colWidths=[indent, content_width - indent])
+        wrapper.setStyle(TableStyle([
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+        ]))
+        wrapper.hAlign = "LEFT"
+        result.append(wrapper)
+    return result
+
+
 def _count_pictures(flowables) -> int:
     """统计这组 flowable 里真正的图片个数（含 KeepTogether 内部）。"""
     total = 0
@@ -257,14 +278,17 @@ class PaperPdfExporter:
                 score_text = str(int(score)) if float(score).is_integer() else f"{float(score):g}"
                 stem = stem.rstrip() + f"（{score_text}分）"
 
+            # 悬挂缩进：题号那行顶格，其余续行缩进 2 个字（≈2×字号）
+            indent = (cn['content'].fontSize or 10.5) * 2
+            stem_style = cn['content'].clone('stem_indent', leftIndent=indent, firstLineIndent=-indent)
             inline_cap = (cn['content'].leading or 18.5) - 3
-            block = list(pdf_field(stem, images, settings.UPLOAD_DIR, cn['content'],
+            block = list(pdf_field(stem, images, settings.UPLOAD_DIR, stem_style,
                                    max_width=question_box[0], max_height=question_box[1],
                                    max_inline_height=inline_cap, renderer=renderer))
             if not has_markers(q):
                 # 图直接跟在题干后面：按参考卷做法在图下加「第 N 题图」图注
                 for index in range(len(images)):
-                    block.extend(pdf_field('{{img:'+str(index)+'}}', images, settings.UPLOAD_DIR, cn['content'],
+                    block.extend(pdf_field('{{img:'+str(index)+'}}', images, settings.UPLOAD_DIR, stem_style,
                                            max_width=question_box[0], max_height=question_box[1],
                                            max_inline_height=inline_cap, renderer=renderer))
 
@@ -278,7 +302,7 @@ class PaperPdfExporter:
 
             if options:
                 block.extend(option_rows(options, images, settings.UPLOAD_DIR, cn['options'],
-                                         max_width=PDF_PAPER.content_width,
+                                         max_width=PDF_PAPER.content_width - indent,
                                          max_height=option_box[1], renderer=renderer))
 
             # 答题空间：选择题/判断题只写字母，不占位；填空题 8mm；解答题 20mm
@@ -288,6 +312,9 @@ class PaperPdfExporter:
                 block.append(Spacer(1, 20*mm))
             else:
                 block.append(Spacer(1, 1*mm))
+
+            # 除题号行外，图与选项统一缩进两字，与续行对齐
+            block = _indent_items(block, indent, PDF_PAPER.content_width)
 
             # 只有真正短小的题才整块不拆页（阈值 30% 版心高）；
             # 阈值太高会把带图的长题整块推到下一页，反而留下大片空白。
