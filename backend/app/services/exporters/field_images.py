@@ -24,6 +24,56 @@ _SYMBOL_TEX = {'≤': r'\le ', '≥': r'\ge ', '≈': r'\approx ', '±': r'\pm '
                '×': r'\times ', '÷': r'\div '}
 
 
+_REL_ONLY = re.compile(r'^\s*\\(?:leq|le|geq|ge|neq|ne|lt|gt)|^\s*[<>=]\s*$')
+_SHORT_TOKEN = r'[0-9A-Za-z.\-]{1,6}'
+
+
+def merge_relation_sequences(parts):
+    """把 0 $\\leq$ t $\\leq$ 36 这种「文字与符号交替」的片段合并成一条公式。"""
+    merged = []
+    index = 0
+    while index < len(parts):
+        kind, value = parts[index]
+        tail = re.search('(' + _SHORT_TOKEN + ')$', value) if kind == 'text' else None
+        if (tail and index + 2 < len(parts)
+                and parts[index + 1][0] == 'math' and _REL_ONLY.match(parts[index + 1][1])):
+            pieces = [tail.group(1)]
+            cursor = index + 1
+            suffix = ''
+            advanced = False
+            while (cursor + 1 < len(parts) and parts[cursor][0] == 'math'
+                   and _REL_ONLY.match(parts[cursor][1]) and parts[cursor + 1][0] == 'text'):
+                head = re.match('(' + _SHORT_TOKEN + ')', parts[cursor + 1][1])
+                if not head:
+                    break
+                pieces.append(parts[cursor][1].strip())
+                pieces.append(head.group(1))
+                suffix = parts[cursor + 1][1][head.end():]
+                cursor += 2
+                advanced = True
+                if not (cursor < len(parts) and parts[cursor][0] == 'math'
+                        and _REL_ONLY.match(parts[cursor][1])):
+                    break
+            if advanced:
+                prefix = value[:tail.start()]
+                suffix_text = suffix
+                # 把紧挨着的括号一起并进公式，避免「t(」留在上行、区间跑到下行
+                if prefix and prefix[-1] in '(（':
+                    pieces.insert(0, prefix[-1])
+                    prefix = prefix[:-1]
+                if suffix_text and suffix_text[0] in ')）':
+                    pieces.append(suffix_text[0])
+                    suffix_text = suffix_text[1:]
+                if prefix:
+                    merged.append(('text', prefix))
+                merged.append(('math', ' '.join(pieces)))
+                if suffix_text:
+                    merged.append(('text', suffix_text))
+                index = cursor
+                continue
+        merged.append((kind, value))
+        index += 1
+    return merged
 def split_numeric_tokens(text: str):
     """把文本切成 [('text', ...) / ('math', ...)]，数值片段升级为公式。"""
     if not text:
@@ -192,6 +242,7 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,
             parts.extend(split_numeric_tokens(value))
         else:
             parts.append((kind, value))
+    parts = merge_relation_sequences(parts)
     for position,(kind,value) in enumerate(parts):
         if kind=='text':
             current.append(escape_with_fallback(value, style.fontName))
