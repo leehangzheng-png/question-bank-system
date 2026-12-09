@@ -91,11 +91,25 @@ def _indent_items(items, indent: float, content_width: float):
     """把首行之外的图片/表格整体右移 indent（题号行保持顶格）。"""
     from reportlab.platypus import Image as ReportLabImage, Table, TableStyle
 
+    # KeepTogether 里的图不能直接塞进表格单元格（会报 too large on page），先摊平
+    flattened = []
+    for item in items:
+        if type(item).__name__ == "KeepTogether":
+            flattened.extend(getattr(item, "_content", []))
+        else:
+            flattened.append(item)
+
     result = []
-    for index, item in enumerate(items):
-        if index == 0 or not isinstance(item, (ReportLabImage, Table)):
+    for index, item in enumerate(flattened):
+        # 只有开头的题干段落保持顶格；其余段落/图片/表格（含带图选项的段落）都要缩进
+        if index == 0 and isinstance(item, Paragraph):
             result.append(item)
             continue
+        if isinstance(item, Spacer):
+            result.append(item)
+            continue
+        # 其余一律缩进：图片、选项表格、以及「选项标签 + 图片」的 KeepTogether
+
         wrapper = Table([["", item]], colWidths=[indent, content_width - indent])
         wrapper.setStyle(TableStyle([
             ("LEFTPADDING", (0, 0), (-1, -1), 0),

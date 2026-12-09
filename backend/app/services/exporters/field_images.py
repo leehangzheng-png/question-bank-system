@@ -26,7 +26,8 @@ _SYMBOL_TEXT = {r'\leq': '≤', r'\le': '≤', r'\geq': '≥', r'\ge': '≥',
                 r'\times': '×', r'\div': '÷', r'\lt': '<', r'\gt': '>', r'\circ': '°'}
 
 
-_REL_ONLY = re.compile(r'^\s*\\(?:leq|le|geq|ge|neq|ne|lt|gt)|^\s*[<>=]\s*$')
+_REL_ONLY = re.compile(r'^\s*\\(?:leq|le|geq|ge|neq|ne|lt|gt|pm|times|div|cdot|approx)'
+                       r'|^\s*[<>=]\s*$')
 _SHORT_TOKEN = r'[0-9A-Za-z.\-]{1,6}'
 
 

@@ -110,7 +110,8 @@ def analyze(pdf_bytes: bytes, name: str) -> list[str]:
 
         # 5) 区间不得被拆行：行尾出现「…≤」而下一行以数字开头
         for (x0, y0, x1, text), (_x0, y1, _x1, nxt) in zip(lines, lines[1:]):
-            if text.rstrip().endswith(("≤", "≥", "=")) and nxt[:1].isdigit():
+            # 在「=」后换行是数学排版惯例，只把 ≤/≥ 后断行视为缺陷
+            if text.rstrip().endswith(("≤", "≥")) and nxt[:1].isdigit():
                 problems.append(f"[区间断行] p{page_index} {text[-12:]} | {nxt[:12]}")
 
         # 6) 非末页不得留大片空白
