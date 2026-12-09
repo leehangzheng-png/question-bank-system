@@ -12,7 +12,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer,
+    BaseDocTemplate, Frame, PageTemplate, Paragraph, Spacer,
     PageBreak, HRFlowable, KeepTogether,
 )
 from reportlab.pdfbase import pdfmetrics
@@ -116,9 +116,7 @@ class PaperPdfExporter:
         self._register_fonts()
         renderer = MathRenderer()
         buf = io.BytesIO()
-        doc = SimpleDocTemplate(buf, pagesize=A4,
-                                topMargin=PDF_PAPER.margin_top, bottomMargin=PDF_PAPER.margin_bottom,
-                                leftMargin=PDF_PAPER.margin_left, rightMargin=PDF_PAPER.margin_right)
+
         # 图片上限由版心比例决定（question/option 各一档），与 Word 导出共用同一套
         question_box = image_box(PDF_PAPER, 'question', image_scale)
         option_box = image_box(PDF_PAPER, 'option', image_scale)
@@ -132,6 +130,21 @@ class PaperPdfExporter:
         )
         # WatermarkService 自身在 disabled 时执行 no-op；ReportLab 仍需要可调用对象。
         on_page = wm.on_pdf_page
+
+        # Frame 默认四周还有 6pt 内边距（SimpleDocTemplate 在 build 里才建 frame，
+        # 构造后改不到），所以自己建一个零内边距的 Frame，让题号严格顶格。
+        frame = Frame(
+            PDF_PAPER.margin_left, PDF_PAPER.margin_bottom,
+            PDF_PAPER.content_width, PDF_PAPER.content_height,
+            leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0, id="normal",
+        )
+        doc = BaseDocTemplate(
+            buf, pagesize=A4,
+            leftMargin=PDF_PAPER.margin_left, rightMargin=PDF_PAPER.margin_right,
+            topMargin=PDF_PAPER.margin_top, bottomMargin=PDF_PAPER.margin_bottom,
+            pageTemplates=[PageTemplate(id="First", frames=[frame], onPage=on_page),
+                           PageTemplate(id="Later", frames=[frame], onPage=on_page)],
+        )
         styles = getSampleStyleSheet()
         cn = self._cn_style(styles)
 
@@ -183,13 +196,16 @@ class PaperPdfExporter:
                 score_text = str(int(score)) if float(score).is_integer() else f"{float(score):g}"
                 stem = stem.rstrip() + f"（{score_text}分）"
 
+            inline_cap = (cn['content'].leading or 18.5) - 3
             block = list(pdf_field(stem, images, settings.UPLOAD_DIR, cn['content'],
-                                   max_width=question_box[0], max_height=question_box[1], renderer=renderer))
+                                   max_width=question_box[0], max_height=question_box[1],
+                                   max_inline_height=inline_cap, renderer=renderer))
             if not has_markers(q):
                 # 图直接跟在题干后面：按参考卷做法在图下加「第 N 题图」图注
                 for index in range(len(images)):
                     block.extend(pdf_field('{{img:'+str(index)+'}}', images, settings.UPLOAD_DIR, cn['content'],
-                                           max_width=question_box[0], max_height=question_box[1], renderer=renderer))
+                                           max_width=question_box[0], max_height=question_box[1],
+                                           max_inline_height=inline_cap, renderer=renderer))
 
             # 图注：题干以图结尾时，紧接在图下补「第 N 题图」（居中五号），
             # 位置必须在选项之前——参考卷就是"图 → 图注 → A/B/C/D"。
@@ -225,15 +241,17 @@ class PaperPdfExporter:
                 answer = clean_answer_text(q.get("answer", ""))
                 score = q.get("score", 5)
                 story.extend(pdf_field(f"{i+1}. {answer}　　({score}分)",q.get('images') or [],settings.UPLOAD_DIR,cn['content'],
-                                       max_width=question_box[0],max_height=question_box[1],renderer=renderer))
+                                       max_width=question_box[0],max_height=question_box[1],
+                                       max_inline_height=(cn['content'].leading or 18.5) - 3, renderer=renderer))
                 if q.get("explanation"):
-                    story.extend(pdf_field('解析：'+q['explanation'],q.get('images') or [],settings.UPLOAD_DIR,cn['small'],
-                                           max_width=question_box[0],max_height=question_box[1],renderer=renderer))
+                    # 解析与正文同字号同倍行距：答案区上下间距才能一致
+                    story.extend(pdf_field('解析：'+q['explanation'],q.get('images') or [],settings.UPLOAD_DIR,cn['content'],
+                                           max_width=question_box[0],max_height=question_box[1],
+                                           max_inline_height=(cn['content'].leading or 18.5) - 3, renderer=renderer))
                     story.append(Spacer(1, 2*mm))
 
         _PageNumberedCanvas.font_name = self._font_name or "Helvetica"
-        doc.build(story, onFirstPage=on_page, onLaterPages=on_page,
-                  canvasmaker=_PageNumberedCanvas)
+        doc.build(story, canvasmaker=_PageNumberedCanvas)
         buf.seek(0)
         return buf
 

@@ -111,7 +111,8 @@ def word_field(doc,text,images,root,*,max_width=360,max_height=252,strict=False,
     return paragraph
 
 
-def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False,renderer=None):
+def pdf_field(text,images,root,style,*,max_width=430,max_height=220,
+              max_inline_height=None,strict=False,renderer=None):
     from reportlab.platypus import Image,Paragraph,Spacer,KeepTogether
     flow=[]
     current = []
@@ -124,12 +125,16 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False
         if value.strip():
             # 行内公式/图片比正文高时，行距必须同步放大，否则下一行会压在图上
             base_leading = style.leading or style.fontSize
-            if inline_height > base_leading:
+            if max_inline_height is not None:
+                leading = base_leading          # 行内内容按上限缩过，行距保持恒定
+            elif inline_height > base_leading:
                 # 只有比正文行更高的行内内容才撑行距，避免整页被撑散
                 leading = inline_height + 2 * inline_descent + 2
             else:
                 leading = base_leading
-            paragraph_style = style.clone('math_' + style.name, autoLeading='max', leading=leading)
+            # 行内内容已按 max_inline_height 缩放，行距直接用算好的值，
+            # 不让 autoLeading='max' 再按图片高度改行距（否则同一段答案行距忽大忽小）
+            paragraph_style = style.clone('math_' + style.name, leading=leading)
             flow.append(Paragraph(value, paragraph_style))
         current.clear()
         inline_height = 0.0
@@ -157,12 +162,14 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False
                 flush()
                 flow.append(Image(BytesIO(formula.png), width=formula.width, height=formula.height, hAlign='LEFT'))
             else:
+                width, height, baseline = _cap_inline(formula.width, formula.height,
+                                                      formula.baseline, max_inline_height)
                 encoded = base64.b64encode(formula.png).decode('ascii')
                 current.append(f'<img src="data:image/png;base64,{encoded}" '
-                               f'width="{formula.width}" height="{formula.height}" valign="{formula.baseline}"/>')
+                               f'width="{width}" height="{height}" valign="{baseline}"/>')
                 # 行内公式也可能比正文高（分式/矩阵），行距要跟着撑开
-                inline_height = max(inline_height, formula.height)
-                inline_descent = max(inline_descent, abs(formula.baseline))
+                inline_height = max(inline_height, height)
+                inline_descent = max(inline_descent, abs(baseline))
             continue
         path=existing_image_path(Path(root),value)
         try:
@@ -172,6 +179,7 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False
             # 行内小图（解析里以图片形式存的 1/2 分式就是这样）必须留在句子中，
             # 否则会 flush 段落，把「＝」和后面的文字挤到下一行。
             if _fits_inline(current, parts, position, draw_height, style, max_width):
+                draw_width, draw_height, _ = _cap_inline(draw_width, draw_height, 0.0, max_inline_height)
                 inline_height = max(inline_height, draw_height)
                 inline_descent = max(inline_descent, abs((draw_height - style.fontSize) / 2))
                 encoded = base64.b64encode(path.read_bytes()).decode('ascii')
@@ -195,6 +203,14 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,strict=False
             flow.append(Paragraph('[图片不可用]',style))
     flush()
     return flow
+
+def _cap_inline(width, height, baseline, max_inline_height):
+    """行内图片按上限等比缩放；返回 (宽, 高, 基线偏移)。"""
+    if max_inline_height is None or height <= max_inline_height or height <= 0:
+        return width, height, baseline
+    factor = max_inline_height / height
+    return width * factor, height * factor, baseline * factor
+
 
 def _append_split_math(renderer, source, style, max_width, current):
     """把超长公式按顶层 +/- 拆段渲染；返回这些段的最大高度（0 表示没处理）。"""
