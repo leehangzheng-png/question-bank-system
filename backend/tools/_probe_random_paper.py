@@ -114,7 +114,26 @@ def analyze(pdf_bytes: bytes, name: str) -> list[str]:
             if text.rstrip().endswith(("≤", "≥")) and nxt[:1].isdigit():
                 problems.append(f"[区间断行] p{page_index} {text[-12:]} | {nxt[:12]}")
 
-        # 6) 非末页不得留大片空白
+        # 6) 图片不得越出版心
+        for rect in images:
+            if rect.x0 < MARGIN - 2 or rect.x1 > PDF_PAPER.page_width - PDF_PAPER.margin_right + 2:
+                problems.append(f"[图片越界] p{page_index} x={rect.x0:.1f}-{rect.x1:.1f}")
+            if rect.y1 > bottom + 4:
+                problems.append(f"[图片越界] p{page_index} y1={rect.y1:.1f}")
+
+        # 7) 页脚页码：第 X 页 共 Y 页
+        footer = [item[3] for item in lines if "页 共" in item[3]]
+        if not footer:
+            problems.append(f"[缺页码] p{page_index}")
+        elif f"第 {page_index} 页" not in footer[0]:
+            problems.append(f"[页码错] p{page_index} {footer[0]}")
+
+        # 8) 正文不得越过版心底
+        over = [item[3] for item in lines if item[1] > bottom + 6 and "页 共" not in item[3]]
+        if over:
+            problems.append(f"[越过版心底] p{page_index} {over[0][:20]}")
+
+        # 9) 非末页不得留大片空白
         if page_index < document.page_count:
             ys_ink = [item[1] for item in lines] + [r.y1 for r in images]
             low = max(ys_ink) if ys_ink else 0
@@ -130,6 +149,7 @@ def main() -> int:
     parser.add_argument("--papers", type=int, default=5)
     parser.add_argument("--size", type=int, default=8)
     parser.add_argument("--seed", type=int, default=2026)
+    parser.add_argument("--scale", default="medium", choices=("small", "medium", "large"))
     args = parser.parse_args()
 
     rng = random.Random(args.seed)
@@ -143,8 +163,9 @@ def main() -> int:
             time_limit_minutes=45,
         )
         data = PaperPdfExporter().export(paper, questions, include_answers=True,
-                                         watermark=False, username="probe").getvalue()
-        path = ROOT.parent / "tmp" / ("random-paper-%d.pdf" % index)
+                                         watermark=False, username="probe",
+                                         image_scale=args.scale).getvalue()
+        path = ROOT.parent / "tmp" / ("random-paper-%s-%d.pdf" % (args.scale, index))
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         problems = analyze(data, paper.title)
