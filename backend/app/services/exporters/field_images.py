@@ -220,7 +220,7 @@ def word_field(doc,text,images,root,*,max_width=360,max_height=252,strict=False,
 
 
 def pdf_field(text,images,root,style,*,max_width=430,max_height=220,
-              max_inline_height=None,strict=False,renderer=None):
+              max_inline_height=None,strict=False,renderer=None,allow_inline=True):
     from reportlab.platypus import Image,Paragraph,Spacer,KeepTogether
     flow=[]
     current = []
@@ -303,7 +303,7 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,
             draw_width,draw_height=fit_image_size(width,height,max_width,max_height)
             # 行内小图（解析里以图片形式存的 1/2 分式就是这样）必须留在句子中，
             # 否则会 flush 段落，把「＝」和后面的文字挤到下一行。
-            if _fits_inline(current, parts, position, draw_height, style, max_width):
+            if allow_inline and _fits_inline(current, parts, position, draw_height, style, max_width):
                 draw_width, draw_height, _ = _cap_inline(draw_width, draw_height, 0.0, max_inline_height)
                 inline_height = max(inline_height, draw_height)
                 inline_descent = max(inline_descent, abs((draw_height - style.fontSize) / 2))
@@ -362,6 +362,10 @@ def _fits_inline(current, parts, position, draw_height, style, max_width):
     """判断图片能否作为行内图片塞进当前段落。
 
     条件：① 同一行内图片前后都有文字；② 高度不超过三倍行距（1/2 这类小图）。
+
+    调用方可以整体关闭内联（allow_inline=False）：选项字段必须保持
+    「标签段 + 图块」的上下结构，否则 30pt 的选项图会以负 valign 向基线上下
+    撑开、顶部溢出标签行（实测 11.4pt）。
     """
     if draw_height > (style.leading or style.fontSize) * 3:
         return False
@@ -389,7 +393,8 @@ def option_rows(options, images, root, style, *, max_width, max_height, renderer
     for index, option in enumerate(options or []):
         labelled = labelled_option(option, index)
         flow = pdf_field(labelled, images, root, style,
-                         max_width=max_width, max_height=max_height, renderer=renderer)
+                         max_width=max_width, max_height=max_height, renderer=renderer,
+                         allow_inline=False)
         pictures = _collect_pictures(flow)
         entries.append({
             "flow": flow,
