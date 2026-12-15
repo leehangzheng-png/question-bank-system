@@ -12,7 +12,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer,
+    BaseDocTemplate, Frame, PageTemplate, Paragraph, Spacer,
     PageBreak, HRFlowable, KeepTogether,
 )
 from reportlab.pdfbase import pdfmetrics
@@ -24,6 +24,7 @@ from app.services.exporters.math_layout import MathRenderer
 from app.services.exporters.field_images import pdf_field, has_markers, option_rows
 from app.services.exporters.paper_geometry import PDF_PAPER, image_box
 from app.services.exporters.paper_sections import group_questions, section_heading
+from app.services.exporters.symbol_normalize import clean_answer_text
 
 TYPE_NAMES = {1: "单选题", 2: "多选题", 3: "判断题", 4: "填空题", 5: "简答题"}
 DIFF_NAMES = {1: "易", 2: "较易", 3: "中", 4: "较难", 5: "难"}
@@ -35,6 +36,102 @@ def _plain(text: str) -> str:
     """清理图片占位符并转义 XML 特殊字符，保证可安全传入 Paragraph。"""
     cleaned = _IMG_PLACEHOLDER_RE.sub("[图片]", text or "")
     return _xml_escape(cleaned)
+
+
+def _attach_caption(block, text: str, style) -> bool:
+    """把「第 N 题图」挂到最后一张图（或并排的一组图）下面，按图宽居中。"""
+    from reportlab.platypus import Image as ReportLabImage, Table, TableStyle
+
+    def apply(items):
+        # 从尾部收集连续的图片（允许中间夹 Spacer），支持 图(1) 图(2) 并排
+        collected = []
+        for index in range(len(items) - 1, -1, -1):
+            item = items[index]
+            name = type(item).__name__
+            if name == "Image":
+                collected.append((index, item))
+                continue
+            if name == "Spacer":
+                continue
+            break
+        if not collected:
+            return False
+        collected.reverse()
+        images = [item for _, item in collected]
+        first = collected[0][0]
+        for index, _ in reversed(collected[1:]):
+            del items[index]
+        width = sum(image.drawWidth for image in images)
+        caption = Paragraph(text, style)
+        first_row = images + [""] * (len(images) - 1)
+        table = Table([first_row, [caption] + [""] * (len(images) - 1)],
+                      colWidths=[image.drawWidth for image in images])
+        table.setStyle(TableStyle([
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("SPAN", (0, 1), (-1, 1)),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+        ]))
+        table.hAlign = "LEFT"
+        items[first] = table
+        return True
+
+    if apply(block):
+        return True
+    for item in reversed(block):
+        if type(item).__name__ == "KeepTogether":
+            if apply(getattr(item, "_content", [])):
+                return True
+    return False
+
+
+def _indent_items(items, indent: float, content_width: float):
+    """把首行之外的图片/表格整体右移 indent（题号行保持顶格）。"""
+    from reportlab.platypus import Image as ReportLabImage, Table, TableStyle
+
+    # KeepTogether 里的图不能直接塞进表格单元格（会报 too large on page），先摊平
+    flattened = []
+    for item in items:
+        if type(item).__name__ == "KeepTogether":
+            flattened.extend(getattr(item, "_content", []))
+        else:
+            flattened.append(item)
+
+    result = []
+    for index, item in enumerate(flattened):
+        # 只有开头的题干段落保持顶格；其余段落/图片/表格（含带图选项的段落）都要缩进
+        if index == 0 and isinstance(item, Paragraph):
+            result.append(item)
+            continue
+        if isinstance(item, Spacer):
+            result.append(item)
+            continue
+        # 其余一律缩进：图片、选项表格、以及「选项标签 + 图片」的 KeepTogether
+
+        wrapper = Table([["", item]], colWidths=[indent, content_width - indent])
+        wrapper.setStyle(TableStyle([
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+        ]))
+        wrapper.hAlign = "LEFT"
+        result.append(wrapper)
+    return result
+
+
+def _count_pictures(flowables) -> int:
+    """统计这组 flowable 里真正的图片个数（含 KeepTogether 内部）。"""
+    total = 0
+    for item in flowables:
+        name = type(item).__name__
+        if name == "Image":
+            total += 1
+        elif name == "KeepTogether":
+            total += _count_pictures(getattr(item, "_content", []))
+    return total
 
 
 def _ends_with_picture(flowables) -> bool:
@@ -99,6 +196,7 @@ class PaperPdfExporter:
         image_scale: str = "medium",
         cover_page: bool = False,
         figure_captions: bool = True,
+        strict: bool = True,
     ) -> io.BytesIO:
         """导出试卷为 PDF。
 
@@ -108,6 +206,9 @@ class PaperPdfExporter:
             include_answers: 是否包含参考答案
             watermark: 是否添加水印
             username: 当前用户名
+            strict: 公式渲染失败时是否抛出 ExportRenderError。
+                默认 True：正式导出（API）必须把坏公式报成 422/413，
+                不能悄悄退回原文当成功；传 False 时退回可读纯文本（降级）。
 
         Returns:
             io.BytesIO 包含 PDF 字节
@@ -115,9 +216,7 @@ class PaperPdfExporter:
         self._register_fonts()
         renderer = MathRenderer()
         buf = io.BytesIO()
-        doc = SimpleDocTemplate(buf, pagesize=A4,
-                                topMargin=PDF_PAPER.margin_top, bottomMargin=PDF_PAPER.margin_bottom,
-                                leftMargin=PDF_PAPER.margin_left, rightMargin=PDF_PAPER.margin_right)
+
         # 图片上限由版心比例决定（question/option 各一档），与 Word 导出共用同一套
         question_box = image_box(PDF_PAPER, 'question', image_scale)
         option_box = image_box(PDF_PAPER, 'option', image_scale)
@@ -131,6 +230,21 @@ class PaperPdfExporter:
         )
         # WatermarkService 自身在 disabled 时执行 no-op；ReportLab 仍需要可调用对象。
         on_page = wm.on_pdf_page
+
+        # Frame 默认四周还有 6pt 内边距（SimpleDocTemplate 在 build 里才建 frame，
+        # 构造后改不到），所以自己建一个零内边距的 Frame，让题号严格顶格。
+        frame = Frame(
+            PDF_PAPER.margin_left, PDF_PAPER.margin_bottom,
+            PDF_PAPER.content_width, PDF_PAPER.content_height,
+            leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0, id="normal",
+        )
+        doc = BaseDocTemplate(
+            buf, pagesize=A4,
+            leftMargin=PDF_PAPER.margin_left, rightMargin=PDF_PAPER.margin_right,
+            topMargin=PDF_PAPER.margin_top, bottomMargin=PDF_PAPER.margin_bottom,
+            pageTemplates=[PageTemplate(id="First", frames=[frame], onPage=on_page),
+                           PageTemplate(id="Later", frames=[frame], onPage=on_page)],
+        )
         styles = getSampleStyleSheet()
         cn = self._cn_style(styles)
 
@@ -182,31 +296,43 @@ class PaperPdfExporter:
                 score_text = str(int(score)) if float(score).is_integer() else f"{float(score):g}"
                 stem = stem.rstrip() + f"（{score_text}分）"
 
-            block = list(pdf_field(stem, images, settings.UPLOAD_DIR, cn['content'],
-                                   max_width=question_box[0], max_height=question_box[1], renderer=renderer))
+            # 悬挂缩进：题号那行顶格，其余续行缩进 2 个字（≈2×字号）
+            indent = (cn['content'].fontSize or 10.5) * 2
+            stem_style = cn['content'].clone('stem_indent', leftIndent=indent, firstLineIndent=-indent)
+            inline_cap = (cn['content'].leading or 18.5) - 3
+            block = list(pdf_field(stem, images, settings.UPLOAD_DIR, stem_style,
+                                   max_width=question_box[0], max_height=question_box[1],
+                                   max_inline_height=inline_cap, strict=strict, renderer=renderer))
             if not has_markers(q):
                 # 图直接跟在题干后面：按参考卷做法在图下加「第 N 题图」图注
                 for index in range(len(images)):
-                    block.extend(pdf_field('{{img:'+str(index)+'}}', images, settings.UPLOAD_DIR, cn['content'],
-                                           max_width=question_box[0], max_height=question_box[1], renderer=renderer))
+                    block.extend(pdf_field('{{img:'+str(index)+'}}', images, settings.UPLOAD_DIR, stem_style,
+                                           max_width=question_box[0], max_height=question_box[1],
+                                           max_inline_height=inline_cap, strict=strict, renderer=renderer))
 
             # 图注：题干以图结尾时，紧接在图下补「第 N 题图」（居中五号），
             # 位置必须在选项之前——参考卷就是"图 → 图注 → A/B/C/D"。
+            # 只有单图的题目加「第 N 题图」：多图（图(1)/图(2) 并排）自带标注，
+            # 图注挂在其中一张下面反而错位。
             if figure_captions and images and _ends_with_picture(block):
-                block.append(Paragraph(_plain(f"第 {i + 1} 题图"), cn["caption"]))
+                # 图注要落在图片正下方（居中于图片宽度），而不是整行居中
+                _attach_caption(block, _plain(f"第 {i + 1} 题图"), cn["caption"])
 
             if options:
                 block.extend(option_rows(options, images, settings.UPLOAD_DIR, cn['options'],
-                                         max_width=PDF_PAPER.content_width,
+                                         max_width=PDF_PAPER.content_width - indent,
                                          max_height=option_box[1], renderer=renderer))
 
             # 答题空间：选择题/判断题只写字母，不占位；填空题 8mm；解答题 20mm
             if question_type == 4:
-                block.append(Spacer(1, 8*mm))
+                block.append(Spacer(1, 4*mm))
             elif question_type not in (1, 2, 3):
                 block.append(Spacer(1, 20*mm))
             else:
-                block.append(Spacer(1, 1*mm))
+                block.append(Spacer(1, 0.5*mm))
+
+            # 除题号行外，图与选项统一缩进两字，与续行对齐
+            block = _indent_items(block, indent, PDF_PAPER.content_width)
 
             # 只有真正短小的题才整块不拆页（阈值 30% 版心高）；
             # 阈值太高会把带图的长题整块推到下一页，反而留下大片空白。
@@ -221,18 +347,20 @@ class PaperPdfExporter:
             story.append(Paragraph("<b>参考答案</b>", cn["title"]))
             story.append(Spacer(1, 5*mm))
             for i, q in enumerate(questions):
-                answer = str(q.get("answer", ""))
+                answer = clean_answer_text(q.get("answer", ""))
                 score = q.get("score", 5)
                 story.extend(pdf_field(f"{i+1}. {answer}　　({score}分)",q.get('images') or [],settings.UPLOAD_DIR,cn['content'],
-                                       max_width=question_box[0],max_height=question_box[1],renderer=renderer))
+                                       max_width=question_box[0],max_height=question_box[1],
+                                       max_inline_height=(cn['content'].leading or 18.5) - 3, strict=strict, renderer=renderer))
                 if q.get("explanation"):
-                    story.extend(pdf_field('解析：'+q['explanation'],q.get('images') or [],settings.UPLOAD_DIR,cn['small'],
-                                           max_width=question_box[0],max_height=question_box[1],renderer=renderer))
+                    # 解析与正文同字号同倍行距：答案区上下间距才能一致
+                    story.extend(pdf_field('解析：'+q['explanation'],q.get('images') or [],settings.UPLOAD_DIR,cn['content'],
+                                           max_width=question_box[0],max_height=question_box[1],
+                                           max_inline_height=(cn['content'].leading or 18.5) - 3, strict=strict, renderer=renderer))
                     story.append(Spacer(1, 2*mm))
 
         _PageNumberedCanvas.font_name = self._font_name or "Helvetica"
-        doc.build(story, onFirstPage=on_page, onLaterPages=on_page,
-                  canvasmaker=_PageNumberedCanvas)
+        doc.build(story, canvasmaker=_PageNumberedCanvas)
         buf.seek(0)
         return buf
 

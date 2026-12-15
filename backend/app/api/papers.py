@@ -194,11 +194,17 @@ async def preview_paper_pages(
         time_limit_minutes=body.time_limit_minutes,
     )
     exporter = PaperPdfExporter()
-    buf = await asyncio.to_thread(
-        exporter.export, paper, questions,
-        include_answers=False, watermark=False, username=current_user.username,
-        image_scale=body.image_scale,
-    )
+    try:
+        # 预览用宽松模式：个别公式/图片坏了先退回可读文本，别让整页预览 500。
+        # 正式导出（/{paper_id}/export）仍是严格模式，坏公式会得到明确的 422/413。
+        buf = await asyncio.to_thread(
+            exporter.export, paper, questions,
+            include_answers=False, watermark=False, username=current_user.username,
+            image_scale=body.image_scale, strict=False,
+        )
+    except ExportRenderError as exc:
+        error = PayloadTooLargeError if exc.code == 'formula_budget' else ValidationError
+        raise error(exc.detail) from exc
     document = fitz.open(stream=buf.getvalue(), filetype="pdf")
     try:
         if document.page_count > 30:

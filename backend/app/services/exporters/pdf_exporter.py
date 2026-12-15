@@ -150,7 +150,7 @@ class PdfExporter:
                 for index in range(len(images)):
                     story.extend(pdf_field('{{img:'+str(index)+'}}',images,self.upload_dir,body_style,max_width=page_width,strict=self.strict,renderer=renderer))
             for index,option in enumerate(item.get('options') or []):
-                story.extend(pdf_field(labelled_option(option,index),images,self.upload_dir,body_style,max_width=page_width,strict=self.strict,renderer=renderer))
+                story.extend(pdf_field(labelled_option(option,index),images,self.upload_dir,body_style,max_width=page_width,strict=self.strict,renderer=renderer,allow_inline=False))
 
             # 答案
             answer_str = self._fmt_answer(item.get("answer"))
