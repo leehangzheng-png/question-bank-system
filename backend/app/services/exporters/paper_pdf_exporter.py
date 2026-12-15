@@ -196,6 +196,7 @@ class PaperPdfExporter:
         image_scale: str = "medium",
         cover_page: bool = False,
         figure_captions: bool = True,
+        strict: bool = True,
     ) -> io.BytesIO:
         """导出试卷为 PDF。
 
@@ -205,6 +206,9 @@ class PaperPdfExporter:
             include_answers: 是否包含参考答案
             watermark: 是否添加水印
             username: 当前用户名
+            strict: 公式渲染失败时是否抛出 ExportRenderError。
+                默认 True：正式导出（API）必须把坏公式报成 422/413，
+                不能悄悄退回原文当成功；传 False 时退回可读纯文本（降级）。
 
         Returns:
             io.BytesIO 包含 PDF 字节
@@ -298,13 +302,13 @@ class PaperPdfExporter:
             inline_cap = (cn['content'].leading or 18.5) - 3
             block = list(pdf_field(stem, images, settings.UPLOAD_DIR, stem_style,
                                    max_width=question_box[0], max_height=question_box[1],
-                                   max_inline_height=inline_cap, renderer=renderer))
+                                   max_inline_height=inline_cap, strict=strict, renderer=renderer))
             if not has_markers(q):
                 # 图直接跟在题干后面：按参考卷做法在图下加「第 N 题图」图注
                 for index in range(len(images)):
                     block.extend(pdf_field('{{img:'+str(index)+'}}', images, settings.UPLOAD_DIR, stem_style,
                                            max_width=question_box[0], max_height=question_box[1],
-                                           max_inline_height=inline_cap, renderer=renderer))
+                                           max_inline_height=inline_cap, strict=strict, renderer=renderer))
 
             # 图注：题干以图结尾时，紧接在图下补「第 N 题图」（居中五号），
             # 位置必须在选项之前——参考卷就是"图 → 图注 → A/B/C/D"。
@@ -347,12 +351,12 @@ class PaperPdfExporter:
                 score = q.get("score", 5)
                 story.extend(pdf_field(f"{i+1}. {answer}　　({score}分)",q.get('images') or [],settings.UPLOAD_DIR,cn['content'],
                                        max_width=question_box[0],max_height=question_box[1],
-                                       max_inline_height=(cn['content'].leading or 18.5) - 3, renderer=renderer))
+                                       max_inline_height=(cn['content'].leading or 18.5) - 3, strict=strict, renderer=renderer))
                 if q.get("explanation"):
                     # 解析与正文同字号同倍行距：答案区上下间距才能一致
                     story.extend(pdf_field('解析：'+q['explanation'],q.get('images') or [],settings.UPLOAD_DIR,cn['content'],
                                            max_width=question_box[0],max_height=question_box[1],
-                                           max_inline_height=(cn['content'].leading or 18.5) - 3, renderer=renderer))
+                                           max_inline_height=(cn['content'].leading or 18.5) - 3, strict=strict, renderer=renderer))
                     story.append(Spacer(1, 2*mm))
 
         _PageNumberedCanvas.font_name = self._font_name or "Helvetica"

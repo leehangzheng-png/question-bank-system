@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.api.papers import router
 from app.api.route_commit import CommitRoute
+from app.config import settings
 from app.dependencies import get_current_user
 from app.models.user import User
 
@@ -24,21 +25,26 @@ def _client() -> TestClient:
     return TestClient(app)
 
 
-def _payload(questions: int, *, big: bool = True, scale: str = "medium") -> dict:
-    # 一张 800x400 的 PNG（白底），data URI 由前端转成 q/... 引用；这里直接用真实测试图
-    from pathlib import Path
+def _payload(questions: int, root, *, scale: str = "medium") -> dict:
+    """造一份带 800x400 附图的预览请求。
+
+    图片引用必须是上传根目录下的相对引用（q/xx/yy.png），不能是绝对路径：
+    existing_image_path 只认 q/ 开头的引用，绝对路径在严格导出下会报
+    「图片不可用」。
+    """
     from PIL import Image
 
-    fixture = Path(__file__).parent / "fixtures" / "preview-big.png"
-    if not fixture.exists():
-        fixture.parent.mkdir(parents=True, exist_ok=True)
-        Image.new("RGB", (800, 400), "white").save(fixture)
+    target = root / "q" / "ab" / "preview-big.png"
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (800, 400), "white").save(target)
+    reference = target.relative_to(root).as_posix()
 
     items = []
     for index in range(questions):
         items.append({
             "content": f"第 {index + 1} 题（附图）{{{{img:0}}}}：请写出完整过程。",
-            "options": None, "images": [str(fixture)], "answer": "略",
+            "options": None, "images": [reference], "answer": "略",
             "explanation": None, "type": 5, "score": 4,
         })
     return {
@@ -47,9 +53,10 @@ def _payload(questions: int, *, big: bool = True, scale: str = "medium") -> dict
     }
 
 
-def test_preview_returns_png_pages_matching_the_export_flow():
+def test_preview_returns_png_pages_matching_the_export_flow(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
     client = _client()
-    response = client.post("/api/papers/preview-pages", json=_payload(5))
+    response = client.post("/api/papers/preview-pages", json=_payload(5, tmp_path))
     assert response.status_code == 200, response.text
     data = response.json()["data"]
     assert data["page_count"] >= 1, "至少要有一页"
@@ -62,11 +69,26 @@ def test_preview_returns_png_pages_matching_the_export_flow():
     assert data["height"] == pytest.approx(841.9 * 1.2, abs=1)
 
 
-def test_small_image_scale_packs_more_on_a_page():
+def test_small_image_scale_packs_more_on_a_page(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
     client = _client()
-    medium = client.post("/api/papers/preview-pages", json=_payload(10)).json()["data"]
-    small = client.post("/api/papers/preview-pages", json=_payload(10, scale="small")).json()["data"]
+    medium = client.post("/api/papers/preview-pages", json=_payload(10, tmp_path)).json()["data"]
+    small = client.post("/api/papers/preview-pages", json=_payload(10, tmp_path, scale="small")).json()["data"]
     assert small["page_count"] <= medium["page_count"]
+
+
+def test_preview_degrades_broken_formula_instead_of_failing(tmp_path, monkeypatch):
+    """预览走宽松模式：坏公式退回可读文本、照样出页；正式导出仍报 422。"""
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
+    client = _client()
+    payload = {
+        "title": "坏公式预览", "total_score": 4, "time_limit_minutes": None,
+        "questions": [{"content": "计算 $" + chr(92) + "unknown{x}$ 的值", "options": None,
+                       "images": None, "answer": "略", "explanation": None, "type": 5, "score": 4}],
+    }
+    response = client.post("/api/papers/preview-pages", json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["page_count"] >= 1
 
 
 def test_empty_paper_still_renders_one_page():

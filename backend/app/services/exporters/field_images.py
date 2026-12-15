@@ -303,7 +303,7 @@ def pdf_field(text,images,root,style,*,max_width=430,max_height=220,
             draw_width,draw_height=fit_image_size(width,height,max_width,max_height)
             # 行内小图（解析里以图片形式存的 1/2 分式就是这样）必须留在句子中，
             # 否则会 flush 段落，把「＝」和后面的文字挤到下一行。
-            if allow_inline and _fits_inline(current, parts, position, draw_height, style, max_width):
+            if allow_inline and _fits_inline(current, parts, position, draw_width, draw_height, style, max_width):
                 draw_width, draw_height, _ = _cap_inline(draw_width, draw_height, 0.0, max_inline_height)
                 inline_height = max(inline_height, draw_height)
                 inline_descent = max(inline_descent, abs((draw_height - style.fontSize) / 2))
@@ -358,16 +358,24 @@ def _append_split_math(renderer, source, style, max_width, current):
     return tallest
 
 
-def _fits_inline(current, parts, position, draw_height, style, max_width):
+def _fits_inline(current, parts, position, draw_width, draw_height, style, max_width):
     """判断图片能否作为行内图片塞进当前段落。
 
-    条件：① 同一行内图片前后都有文字；② 高度不超过三倍行距（1/2 这类小图）。
+    条件：① 同一行内图片前后都有文字；② 高度不超过三倍行距；③ 宽度不超过三倍字号。
+
+    ③ 是给「示意图」设的门槛：只有 1/2 分式那种又窄又小的图才配内联。像
+    「Diagram {{img:0}}」里的 72×36pt 示意图虽然"高度"没超过三倍行距，但它是
+    正文要引用的图，内联后会被 max_inline_height 压到 15.5pt 高（31pt 宽），
+    破坏"导出保持图片物理尺寸"的契约（test_export_image_resolution）。分式
+    图宽 ≈ 10pt，远小于 3×字号（31.5pt），仍然内联。
 
     调用方可以整体关闭内联（allow_inline=False）：选项字段必须保持
     「标签段 + 图块」的上下结构，否则 30pt 的选项图会以负 valign 向基线上下
     撑开、顶部溢出标签行（实测 11.4pt）。
     """
     if draw_height > (style.leading or style.fontSize) * 3:
+        return False
+    if draw_width > (style.fontSize or 11) * 3:
         return False
     before = ''.join(current)
     same_line_before = before.rsplit('\n', 1)[-1].strip() != ''
